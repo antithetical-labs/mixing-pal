@@ -1,0 +1,242 @@
+{
+  "goal": "dark hard groove",
+  "song": {
+    "tempo": 135,
+    "isPlaying": false,
+    "rootNote": 0,
+    "scaleName": "Minor",
+    "signatureNumerator": 4,
+    "signatureDenominator": 4,
+    "selectedTrack": 2,
+    "scriptVersion": 17,
+    "cuePoints": [],
+    "cuePointsTotal": 0,
+    "setId": null,
+    "setName": null,
+    "setPath": null,
+    "loop": true,
+    "loopStart": 0,
+    "loopLength": 32,
+    "detailClip": {
+      "kind": "arrangement",
+      "track": 2,
+      "index": 1,
+      "isMidi": true,
+      "name": ""
+    }
+  },
+  "tracks": [
+    {
+      "name": "Drums",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [
+        {
+          "name": "Beat",
+          "start": 0.0,
+          "length": 32.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 36,
+            "start": 0.0
+          },
+          {
+            "pitch": 36,
+            "start": 1.0
+          },
+          {
+            "pitch": 36,
+            "start": 2.0
+          },
+          {
+            "pitch": 36,
+            "start": 3.0
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Bass",
+      "volumeDb": "-3.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [
+        {
+          "name": "Bass",
+          "start": 0.0,
+          "length": 32.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 24,
+            "start": 0.0
+          },
+          {
+            "pitch": 24,
+            "start": 2.0
+          },
+          {
+            "pitch": 24,
+            "start": 4.0
+          },
+          {
+            "pitch": 31,
+            "start": 6.0
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Lead",
+      "volumeDb": "-6.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [
+        {
+          "name": "",
+          "start": 0.0,
+          "length": 8.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        },
+        {
+          "name": "",
+          "start": 8.0,
+          "length": 8.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        },
+        {
+          "name": "",
+          "start": 24.0,
+          "length": 8.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 48,
+            "start": 0.5
+          },
+          {
+            "pitch": 50,
+            "start": 1.0
+          },
+          {
+            "pitch": 50,
+            "start": 1.5
+          },
+          {
+            "pitch": 47,
+            "start": 3.5
+          },
+          {
+            "pitch": 47,
+            "start": 4.5
+          },
+          {
+            "pitch": 48,
+            "start": 5.5
+          }
+        ],
+        "1": [
+          {
+            "pitch": 48,
+            "start": 0.5
+          },
+          {
+            "pitch": 50,
+            "start": 1.0
+          },
+          {
+            "pitch": 50,
+            "start": 1.5
+          },
+          {
+            "pitch": 47,
+            "start": 3.5
+          },
+          {
+            "pitch": 47,
+            "start": 4.5
+          },
+          {
+            "pitch": 48,
+            "start": 5.5
+          }
+        ],
+        "2": [
+          {
+            "pitch": 48,
+            "start": 0.0
+          },
+          {
+            "pitch": 50,
+            "start": 1.0
+          },
+          {
+            "pitch": 50,
+            "start": 1.5
+          },
+          {
+            "pitch": 47,
+            "start": 3.5
+          },
+          {
+            "pitch": 47,
+            "start": 4.5
+          },
+          {
+            "pitch": 48,
+            "start": 5.5
+          }
+        ]
+      },
+      "notes": {}
+    }
+  ]
+}

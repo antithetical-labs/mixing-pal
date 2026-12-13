@@ -1,0 +1,266 @@
+{
+  "goal": "UK garage",
+  "song": {
+    "tempo": 132,
+    "isPlaying": false,
+    "rootNote": 5,
+    "scaleName": "Minor",
+    "signatureNumerator": 4,
+    "signatureDenominator": 4,
+    "selectedTrack": 0,
+    "scriptVersion": 17,
+    "cuePoints": [],
+    "cuePointsTotal": 0,
+    "setId": null,
+    "setName": null,
+    "setPath": null,
+    "loop": true,
+    "loopStart": 0,
+    "loopLength": 16
+  },
+  "tracks": [
+    {
+      "name": "Drums",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Drum Rack"
+      ],
+      "racks": [
+        true
+      ],
+      "arrangement": [
+        {
+          "name": "2-Step",
+          "start": 0.0,
+          "length": 16.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 36,
+            "start": 0.0
+          },
+          {
+            "pitch": 42,
+            "start": 0.5
+          },
+          {
+            "pitch": 37,
+            "start": 1.0
+          },
+          {
+            "pitch": 42,
+            "start": 1.5
+          },
+          {
+            "pitch": 42,
+            "start": 2.5
+          },
+          {
+            "pitch": 36,
+            "start": 2.75
+          },
+          {
+            "pitch": 37,
+            "start": 3.0
+          },
+          {
+            "pitch": 42,
+            "start": 3.5
+          }
+        ]
+      },
+      "notes": {},
+      "deviceDetail": {
+        "0": {
+          "params": [
+            [
+              "Device On",
+              "On"
+            ],
+            [
+              "Macro 1",
+              "0.0"
+            ]
+          ],
+          "chains": [
+            {
+              "name": "Kick",
+              "note": 36,
+              "devices": [
+                "Simpler"
+              ]
+            },
+            {
+              "name": "Rim",
+              "note": 37,
+              "devices": [
+                "Simpler"
+              ]
+            },
+            {
+              "name": "Closed Hat",
+              "note": 42,
+              "devices": [
+                "Simpler"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Bass",
+      "volumeDb": "-4.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Operator"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Bass",
+          "start": 0.0,
+          "length": 16.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 29,
+            "start": 0.0
+          },
+          {
+            "pitch": 29,
+            "start": 2.75
+          },
+          {
+            "pitch": 32,
+            "start": 4.0
+          },
+          {
+            "pitch": 32,
+            "start": 6.75
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Chords",
+      "volumeDb": "-8.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Wavetable"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Chords",
+          "start": 0.0,
+          "length": 16.0,
+          "loop": [
+            0.0,
+            16.0
+          ],
+          "sourceEnd": 16.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 53,
+            "start": 0.5
+          },
+          {
+            "pitch": 56,
+            "start": 0.5
+          },
+          {
+            "pitch": 60,
+            "start": 0.5
+          },
+          {
+            "pitch": 49,
+            "start": 4.5
+          },
+          {
+            "pitch": 53,
+            "start": 4.5
+          },
+          {
+            "pitch": 56,
+            "start": 4.5
+          },
+          {
+            "pitch": 51,
+            "start": 8.5
+          },
+          {
+            "pitch": 55,
+            "start": 8.5
+          },
+          {
+            "pitch": 58,
+            "start": 8.5
+          },
+          {
+            "pitch": 48,
+            "start": 12.5
+          },
+          {
+            "pitch": 51,
+            "start": 12.5
+          },
+          {
+            "pitch": 55,
+            "start": 12.5
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Vox",
+      "volumeDb": "-6.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": false,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [],
+      "arrangementNotes": {},
+      "notes": {}
+    }
+  ]
+}

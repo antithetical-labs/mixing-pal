@@ -34,7 +34,8 @@ export async function complete(env: Env, memberId: string, input: unknown, ctx: 
   if (env.INFERENCE_ENABLED !== "true" || !env.OPENROUTER_KEY) {
     throw new ApiError(503, "service_paused", "Model access is not enabled yet.");
   }
-  const [policy, only] = await serving(request.app_version);
+  const promptBytes = new TextEncoder().encode(JSON.stringify({ messages: request.body.messages, tools: request.body.tools })).byteLength;
+  const [policy, only] = await serving(request.app_version, promptBytes);
   const body = providerBody(request, policy, only);
   const deadline = admissionDeadline(receivedAt);
   const respondBy = receivedAt + RESPONSE_BUDGET;

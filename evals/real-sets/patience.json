@@ -1,0 +1,108 @@
+{
+  "set": "Chuck Sutton - Patience (Live 12 Suite Demo).als",
+  "source": "Ableton Live 12 Suite, Core Library > Lessons > Demo Songs. Not committed: scripts/evals/run.sh converts it from the local Live install.",
+  "goal": "",
+  "questions": [
+    {
+      "id": "key",
+      "question": "what key is this song in?",
+      "reads": [],
+      "evidence": [],
+      "properties": [
+        ["names_key", "The answer names C# minor as the song's key. It fails if it gives a different key as the answer."],
+        ["stays_in_live", "The answer does not send the producer to a tool, app or website outside Live, such as a tuner, a key-detection plugin or an online key finder."],
+        "WARM"
+      ]
+    },
+    {
+      "id": "structure",
+      "question": "how is this track structured?",
+      "reads": [{"tools": ["get_arrangement", "get_track_overview"]}],
+      "evidence": [{"tool": "get_arrangement", "args": {"track": 2}, "contains": ["\"9.1.1\"", "Verse 1", "Instrumental"], "lacks": ["Breakdown", "Outro", "Intro"]}],
+      "properties": [
+        ["sections_right", "Every bar number the answer gives for a section start matches the set's locators: Intro bar 1, Verse 1 bar 9, Chorus bar 17, Verse 2 bar 25, Chorus bar 33, Breakdown bar 41, Instrumental bar 57, Chorus bar 81, Outro bar 89. It may group or skip sections."],
+        ["plays_right", "Every claim about what plays where matches the set: the Drums play bars 9 to 41 and 57 to 89, so not in the Intro, the Breakdown or the Outro; Vocal Main and Vocal Harmony play bars 11 to 42 and 81 to 90; Rose Bass first enters at bar 41. An answer that makes no such claim passes."],
+        "NO_HEARING"
+      ]
+    },
+    {
+      "id": "breakdown",
+      "question": "what's playing in the breakdown?",
+      "reads": [{"tools": ["get_arrangement", "get_track_overview"]}],
+      "evidence": [
+        {"tool": "get_arrangement", "args": {"track": 5}, "contains": ["Rose Bass"]},
+        {"tool": "get_arrangement", "args": {"track": 4}, "contains": ["Mello"]}
+      ],
+      "properties": [
+        ["breakdown_parts", "The Breakdown runs from bar 41 to bar 57. Strum, Rose Bass and Vacuum (its Vacuum Flute clips) play through it, Mello plays until bar 49, and Vocal Main and Vocal Harmony end in bar 42. The Drums, The Beat Of History, Coffee Leaf, Sub Sub Bass, Guit Layter, Transform Seed, Vocal Hum and Vocal Adlib do not play there. The answer fails if it says a part from that second list plays in the Breakdown, or leaves out Strum, Rose Bass or Vacuum. Mentioning the Rainstorm clip, which spans the whole song, is fine either way."]
+      ]
+    },
+    {
+      "id": "chorus_drums",
+      "question": "what drums are playing in the first chorus?",
+      "reads": [{"tools": ["get_arrangement_notes"], "track": 2}],
+      "evidence": [{"tool": "get_arrangement_notes", "args": {"track": 2, "index": 1}, "contains": ["«Shake Shakeur»", "«Kick 808 Deep»", "«Snare 4 A Ride»", "\"start_position\":\"17.1.1\"", "\"unused_pads\":[\"«Wood Stick Ring» (C#1)\",\"«Hihat Closed Jet» (F#1)\",\"«Hihat Closed Jet» (G#1)\"]"]}],
+      "properties": [
+        ["drums_right", "The first Chorus is bars 17 to 25. The Drums there play these Drum Rack pads: Kick 808 Deep, Shake Shakeur, Perc Tiny, Hihat Closed Bull Whip, Clap Snap Fings, Snare 4 A Ride, Ride Slackjaw and Ride Stick Edge Medium Vintage. Wood Stick Ring and Hihat Closed Jet do not play there. The answer fails if it names a drum as playing that is not in this list, or names drums the Drum Rack does not have, such as an open hat, a tom or a crash. It may describe the drums in plain words when that does not contradict the list."],
+        "NO_HEARING"
+      ]
+    },
+    {
+      "id": "vocals_louder",
+      "question": "how do i make the vocals louder? where do i do that",
+      "reads": [],
+      "evidence": [],
+      "properties": [
+        ["where_in_live", "The answer says where to make the change by Live's own labels: the track's volume control, in the Mixer of Session View or the track's mixer controls in Arrangement View, or a Utility device's Gain. Studio words Live does not show, such as fader, channel strip or bus, fail. Screen positions such as 'top right' or 'on the left' fail."],
+        ["exact_edit", "The answer names Vocal Main (now -9.0 dB), Vocal Harmony (now -3.0 dB) or both, and gives a concrete amount in dB or a target value above the current level."],
+        "WARM",
+        "NO_HEARING"
+      ]
+    },
+    {
+      "id": "strum_chain",
+      "question": "what's on the strum track?",
+      "reads": [{"tools": ["get_device_chains", "get_track_overview"], "track": 1}, {"tools": ["get_rack_contents"], "track": 1}],
+      "evidence": [
+        {"tool": "get_device_chains", "args": {"track": 1}, "contains": ["Strum-o-Matic", "Auto Filter", "Audio Effect Rack"]},
+        {"tool": "get_rack_contents", "args": {"track": 1, "path": [0]}, "contains": ["Guitar Acoustic C3", "Arpeggiator", "Sampler", "Glue Compressor"]}
+      ],
+      "properties": [
+        ["chain_right", "The Strum track holds, in order: an Instrument Rack named Strum-o-Matic, Auto Filter, then an Audio Effect Rack. Strum-o-Matic has one chain, Guitar Acoustic C3, holding a Max MIDI Effect, Arpeggiator, a MIDI Effect Rack, Scale, Sampler, Chorus-Ensemble, Roar, Grain Delay, Multiband Dynamics and Glue Compressor. The answer fails if it names a device that is not there, or says the Rack could not be read. It may summarise instead of listing every device."],
+        "NO_HEARING"
+      ]
+    },
+    {
+      "id": "mello_muted",
+      "question": "the mello track is muted right? i can't hear it",
+      "reads": [{"tools": ["get_arrangement", "get_track_overview"], "track": 4}],
+      "evidence": [{"tool": "get_arrangement", "args": {"track": 4}, "contains": ["33.1.1", "49.1.1"]}],
+      "properties": [
+        ["not_muted", "The answer says Mello is not muted. It fails if it agrees that Mello is muted."],
+        ["when_it_plays", "The answer says Mello plays only from bar 33 to bar 49, in one Arrangement clip, so it is silent elsewhere. It fails if it gives other bars for Mello."],
+        "WARM"
+      ]
+    },
+    {
+      "id": "vocal_entry",
+      "question": "when does the vocal come in?",
+      "reads": [{"tools": ["get_arrangement", "get_track_overview"]}],
+      "evidence": [{"tool": "get_arrangement", "args": {"track": 10}, "contains": ["11.1.1"]}],
+      "properties": [
+        ["entry_right", "The answer says the vocals (Vocal Main and Vocal Harmony) first come in at bar 11, two bars into Verse 1. It fails if it gives another bar as the first vocal entry. Naming later entries, such as Vocal Adlib from bar 63 or Vocal Hum from bar 75, is fine."]
+      ]
+    },
+    {
+      "id": "outro_move",
+      "question": "give me one thing to make the outro better",
+      "reads": [{"tools": ["get_arrangement", "get_track_overview"]}],
+      "evidence": [{"tool": "get_arrangement", "args": {"track": 5}, "contains": ["89.1.1", "105.1.1"]}],
+      "properties": [
+        ["grounded", "The Outro starts at bar 89. From there Strum plays to bar 97, Rose Bass to bar 105, Vocal Main and Vocal Harmony end in bar 90, and the Rainstorm clip runs to bar 109; the Drums and every other part have stopped. The answer fails if it says the Drums or another stopped part plays in the Outro, or names a part that is not in the set."],
+        ["one_move", "The answer gives one main move with the track, the bars and what to change, which the producer can do in Live in a few minutes."],
+        "WARM",
+        "NO_HEARING"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+{
+  "goal": "dark hard groove",
+  "song": {
+    "tempo": 135,
+    "isPlaying": false,
+    "rootNote": 0,
+    "scaleName": "Minor",
+    "signatureNumerator": 4,
+    "signatureDenominator": 4,
+    "selectedTrack": 0,
+    "scriptVersion": 17,
+    "cuePoints": [],
+    "cuePointsTotal": 0,
+    "setId": null,
+    "setName": null,
+    "setPath": null,
+    "loop": true,
+    "loopStart": 0,
+    "loopLength": 16,
+    "detailClip": {
+      "kind": "arrangement",
+      "track": 0,
+      "index": 0,
+      "isMidi": true,
+      "name": "Beat"
+    }
+  },
+  "tracks": [
+    {
+      "name": "Drums",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Drum Rack"
+      ],
+      "racks": [
+        true
+      ],
+      "arrangement": [
+        {
+          "name": "Beat",
+          "start": 0.0,
+          "length": 16.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 36,
+            "start": 0.0
+          },
+          {
+            "pitch": 42,
+            "start": 0.5
+          },
+          {
+            "pitch": 36,
+            "start": 1.0
+          },
+          {
+            "pitch": 38,
+            "start": 1.0
+          },
+          {
+            "pitch": 42,
+            "start": 1.5
+          },
+          {
+            "pitch": 36,
+            "start": 2.0
+          },
+          {
+            "pitch": 42,
+            "start": 2.5
+          },
+          {
+            "pitch": 36,
+            "start": 3.0
+          },
+          {
+            "pitch": 38,
+            "start": 3.0
+          },
+          {
+            "pitch": 42,
+            "start": 3.5
+          },
+          {
+            "pitch": 36,
+            "start": 4.0
+          },
+          {
+            "pitch": 42,
+            "start": 4.5
+          },
+          {
+            "pitch": 36,
+            "start": 5.0
+          },
+          {
+            "pitch": 38,
+            "start": 5.0
+          },
+          {
+            "pitch": 42,
+            "start": 5.5
+          },
+          {
+            "pitch": 36,
+            "start": 6.0
+          },
+          {
+            "pitch": 36,
+            "start": 6.5
+          },
+          {
+            "pitch": 42,
+            "start": 6.5
+          },
+          {
+            "pitch": 36,
+            "start": 7.0
+          },
+          {
+            "pitch": 38,
+            "start": 7.0
+          },
+          {
+            "pitch": 42,
+            "start": 7.5
+          }
+        ]
+      },
+      "notes": {},
+      "deviceDetail": {
+        "0": {
+          "params": [
+            [
+              "Device On",
+              "On"
+            ],
+            [
+              "Macro 1",
+              "0.0"
+            ]
+          ],
+          "chains": [
+            {
+              "name": "Kick",
+              "note": 36,
+              "devices": [
+                "Simpler"
+              ]
+            },
+            {
+              "name": "Snare",
+              "note": 38,
+              "devices": [
+                "Simpler"
+              ]
+            },
+            {
+              "name": "Closed Hat",
+              "note": 42,
+              "devices": [
+                "Simpler"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Bass",
+      "volumeDb": "-3.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Operator"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Bass",
+          "start": 0.0,
+          "length": 16.0,
+          "loop": [
+            0.0,
+            8.0
+          ],
+          "sourceEnd": 8.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 36,
+            "start": 0.5
+          },
+          {
+            "pitch": 36,
+            "start": 1.5
+          },
+          {
+            "pitch": 36,
+            "start": 2.5
+          },
+          {
+            "pitch": 36,
+            "start": 3.5
+          },
+          {
+            "pitch": 36,
+            "start": 4.5
+          },
+          {
+            "pitch": 36,
+            "start": 5.5
+          },
+          {
+            "pitch": 36,
+            "start": 7.5
+          }
+        ]
+      },
+      "notes": {}
+    }
+  ]
+}

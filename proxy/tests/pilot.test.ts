@@ -6,7 +6,7 @@ import { admissionDeadline, settle, settleExpired } from "../src/ledger";
 import { canDispatch, complete, dispatchStatement } from "../src/completion";
 import { redeem } from "../src/account";
 import { maintain } from "../src/maintenance";
-import { K26, LUNA, MAX_OUTPUT, ModelPolicy, RESERVATION, policyFor, toolNames, worstCase } from "../src/policy";
+import { K26, LUNA, MAX_OUTPUT, ModelPolicy, RESERVATION, TERRA, policyFor, promptTokens, toolNames, worstCase } from "../src/policy";
 import sharedTools from "../../shared/tool-names.json";
 import { runTurn } from "../../src/agent/loop";
 
@@ -128,6 +128,17 @@ beforeEach(async () => {
         { tag: "openai", status: 0, context_length: 1050000, pricing },
         { tag: "azure/us", status: 0, context_length: 1050000,
           pricing: { ...regional, overrides: [{ ...regional.overrides[0], completion: "0.000002" }] } },
+      ] } });
+    }
+    if (String(url) === `${provider}/api/v1/models/openai/gpt-6.1-terra/endpoints`) {
+      // Prices as OpenRouter lists them on 2026-12-12. Flex is half price and keeps no data, but is slow.
+      const pricing = { prompt: "0.000001", completion: "0.000005", web_search: "0.01", input_cache_read: "0.00000005",
+        input_cache_write: "0.00000125", discount: 0,
+        overrides: [{ min_prompt_tokens: 272000, prompt: "0.000002", completion: "0.0000075", input_cache_read: "0.0000001", input_cache_write: "0.0000025" }] };
+      return Response.json({ data: { endpoints: [
+        { tag: "azure", status: 0, context_length: 1050000, pricing },
+        { tag: "openai/flex", status: 0, context_length: 1050000, pricing },
+        { tag: "openai", status: 0, context_length: 1050000, pricing },
       ] } });
     }
     if (String(url) === `${provider}/api/v1/chat/completions`) {
@@ -690,8 +701,49 @@ describe("metered requests", () => {
     expect(policyFor("0.2.10")).toBe(K26);
     expect(policyFor("0.2.4")).toBe(K26);
     expect(policyFor("0.2.11")).toBe(LUNA);
-    expect(policyFor("0.10.0")).toBe(LUNA);
-    expect(policyFor("1.0.0")).toBe(LUNA);
+    expect(policyFor("0.2.15")).toBe(LUNA);
+  });
+
+  test("serves Terra only to an app with the prompt it was evaluated on", () => {
+    expect(policyFor("0.2.16")).toBe(TERRA);
+    expect(policyFor("0.10.0")).toBe(TERRA);
+    expect(policyFor("1.0.0")).toBe(TERRA);
+  });
+
+  test("serves Terra on Azure at the medium effort it was evaluated at", async () => {
+    const user = await joined();
+    reply();
+    const response = await api("/v1/completions", { ...question(), app_version: "0.2.16" }, user.token);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(sent[0]).toMatchObject({ model: "openai/gpt-6.1-terra", max_tokens: 12000, reasoning: { effort: "medium" },
+      provider: { only: ["azure"], zdr: true, sort: "throughput", max_price: { prompt: 1.25, completion: 5 } } });
+    expect(await env.DB.prepare("SELECT model, policy_version FROM requests").first())
+      .toEqual({ model: TERRA.model, policy_version: TERRA.version });
+  });
+
+  test("sends a request over Terra's size cap to Luna", async () => {
+    const user = await joined();
+    reply();
+    const long = question();
+    long.body.messages.push({ role: "user", content: "x".repeat(TERRA.maxPromptBytes!) });
+    const response = await api("/v1/completions", { ...long, app_version: "0.2.16" }, user.token);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(sent[0]).toMatchObject({ model: "openai/gpt-6-luna", reasoning: { effort: "low" } });
+  });
+
+  test("answers with Luna when Terra has no eligible host", async () => {
+    const user = await joined();
+    pastCatalogCache();
+    catalog(TERRA, () => Response.json({ data: { endpoints: [] } }));
+    reply();
+    const response = await api("/v1/completions", { ...question(), app_version: "0.2.16" }, user.token);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(sent[0]).toMatchObject({ model: "openai/gpt-6-luna" });
+  });
+
+  test("keeps Terra's largest prompt below its long-prompt price tier", () => {
+    // Past 272k tokens Terra doubles its prices; the size cap is what lets the reservation ignore that tier.
+    expect(promptTokens(TERRA)).toBeLessThan(272_000);
   });
 
   test.each([
@@ -732,7 +784,7 @@ describe("metered requests", () => {
   });
 
   test("reserves enough for either model's most expensive request", () => {
-    for (const policy of [K26, LUNA]) expect(worstCase(policy)).toBeLessThanOrEqual(RESERVATION);
+    for (const policy of [K26, LUNA, TERRA]) expect(worstCase(policy)).toBeLessThanOrEqual(RESERVATION);
   });
 
   // shared/tool-names.json is pinned to the app's tool schema by a Rust test.

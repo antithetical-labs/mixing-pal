@@ -199,11 +199,13 @@ fn arrangement_clip_exists(track: &Value, index: Option<i32>) -> bool {
 }
 
 /// Live's `Device.type` for a fixture device, from its name: the fixtures
-/// name devices by their Live class.
+/// name devices by their Live class. A converted set names a device as Live
+/// shows it and carries the type in `kinds`.
 fn device_kind(name: &str) -> i32 {
     match name {
-        "Drum Rack" | "Instrument Rack" | "Operator" | "Sampler" | "Simpler" | "Wavetable" => 1,
-        "Scale" | "Chord" | "Arpeggiator" => 4,
+        "Drum Rack" | "Instrument Rack" | "Operator" | "Sampler" | "Simpler" | "Wavetable" | "Drift" | "Meld"
+        | "Max Instrument" => 1,
+        "Scale" | "Chord" | "Arpeggiator" | "Note Length" | "Pitch" | "MIDI Effect Rack" | "Max MIDI Effect" => 4,
         _ => 2,
     }
 }
@@ -408,8 +410,9 @@ pub async fn fake_live_recording(f: Value, requests: Arc<Mutex<Vec<String>>>) ->
                         reply.push(OscType::String(name.clone()));
                         reply.push(OscType::Bool(track["racks"][index].as_bool().unwrap_or(false)));
                         reply.push(OscType::Bool(true));
-                        reply.push(OscType::Int(device_kind(&name)));
-                        reply.push(OscType::String(name));
+                        let kind = track["kinds"][index].as_i64().map_or_else(|| device_kind(&name), |k| k as i32);
+                        reply.push(OscType::Int(kind));
+                        reply.push(OscType::String(track["classes"][index].as_str().map_or(name, str::to_string)));
                     }
                     let _ = live.send_to(app_port, &req.addr, reply).await;
                 }
@@ -1498,6 +1501,9 @@ pub struct Turn {
     /// Provider calls repeated after a transport error. A network fault is
     /// not the model's answer, so it is retried rather than scored.
     pub transport_retries: usize,
+    /// The provider's reported cost of every round, in USD. None when a round
+    /// did not report one, so a model is never made to look cheaper than it is.
+    pub cost_usd: Option<f64>,
 }
 
 impl Turn {
@@ -1585,6 +1591,7 @@ pub async fn ask_after(
     let mut round_trip_ms: Vec<u64> = Vec::new();
 
     let mut transport_retries = 0;
+    let mut cost_usd = Some(0.0);
     for round in 0..MAX_ROUND_TRIPS {
         let (completion, elapsed) = loop {
             let started = std::time::Instant::now();
@@ -1610,7 +1617,10 @@ pub async fn ask_after(
         };
         round_trip_ms.push(elapsed.as_millis() as u64);
         let completion = match completion {
-            Ok(c) => c,
+            Ok(c) => {
+                cost_usd = cost_usd.zip(c.cost).map(|(a, b)| a + b);
+                c
+            }
             Err(e) => {
                 return Turn {
                     answer: String::new(),
@@ -1622,6 +1632,7 @@ pub async fn ask_after(
                     round_trip_ms,
                     turn_ms: turn_started.elapsed().as_millis() as u64,
                     transport_retries,
+                    cost_usd,
                 };
             }
         };
@@ -1645,6 +1656,7 @@ pub async fn ask_after(
                 round_trip_ms,
                 turn_ms: turn_started.elapsed().as_millis() as u64,
                 transport_retries,
+                cost_usd,
             };
         }
         messages.push(ChatMessage {
@@ -1678,6 +1690,7 @@ pub async fn ask_after(
         round_trip_ms,
         turn_ms: turn_started.elapsed().as_millis() as u64,
         transport_retries,
+        cost_usd,
     }
 }
 
@@ -1871,7 +1884,7 @@ impl Tally {
 
     pub fn add(&mut self, turn: &Turn, verdict: Verdict) {
         self.turn_ms.push(turn.turn_ms);
-        self.timings.push(json!({ "turn_ms": turn.turn_ms, "round_trip_ms": turn.round_trip_ms }));
+        self.timings.push(json!({ "turn_ms": turn.turn_ms, "round_trip_ms": turn.round_trip_ms, "cost_usd": turn.cost_usd }));
         match verdict {
             Verdict::Pass => {
                 self.passes += 1;

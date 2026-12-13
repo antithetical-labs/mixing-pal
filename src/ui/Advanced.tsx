@@ -128,7 +128,7 @@ export function Advanced({
               type="radio"
               name="experience"
               // Before the producer chooses, answers use the default level.
-              checked={(experience.experience ?? "finishes_tracks") === option.value}
+              checked={(experience.experience ?? "new_to_live") === option.value}
               disabled={operations.install}
               onChange={() => void experience.choose(option.value)}
             />
