@@ -412,12 +412,12 @@ await setup.getByText('Step 3 of 3',{exact:true}).waitFor();
 await page.screenshot({path:`${artifacts}/fresh-experience.png`});
 // Choosing in Settings must move setup on too: both read App's state.
 await page.evaluate(()=>window.emitFixture('menu://settings'));
-await page.getByLabel('New to Live').check();
+await page.getByLabel('I finish tracks').check();
 await page.getByRole('button',{name:'Done',exact:true}).click();
 // Setup ends once there is access: sharing is asked in the chat, after the first rated move.
 await page.locator('.card__main').waitFor({state:'visible'});
 assert.equal(await page.evaluate(()=>window.requests.filter(x=>x.cmd==='account_consent').length),0,'setup does not ask about sharing');
-assert.equal(await page.evaluate(()=>window.experience),'new_to_live','setup saves the chosen level');
+assert.equal(await page.evaluate(()=>window.experience),'finishes_tracks','setup saves the chosen level');
 assert.equal(await page.locator('.setup').count(),0,'install setup ends before the set goal');
 await page.getByLabel('Goal (optional)',{exact:true}).waitFor();
 await page.getByRole('button',{name:'Start chatting',exact:true}).click();
