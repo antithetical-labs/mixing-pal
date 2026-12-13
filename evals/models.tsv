@@ -1,0 +1,14 @@
+# setup	model	providers	effort
+# One candidate per row: the OpenRouter model, the hosts it may use (zero data retention), and its reasoning effort.
+luna-low	openai/gpt-6-luna	azure	low
+luna-medium	openai/gpt-6-luna	azure	medium
+terra-6.1	openai/gpt-6.1-terra	azure	medium
+haiku-5.5	anthropic/claude-haiku-5.5	google-vertex,amazon-bedrock	medium
+sonnet-5.5	anthropic/claude-sonnet-5.5	google-vertex,amazon-bedrock	medium
+glm-5.4	z-ai/glm-5.4	nebius,baseten,amazon-bedrock	medium
+step-5	stepfun/step-5	together	medium
+deepseek-v4-pro	deepseek/deepseek-v4-pro-0813	deepinfra,nebius,parasail	medium
+mimo-v2.6-pro	xiaomi/mimo-v2.6-pro	deepinfra	medium
+kimi-k3.1-pro	moonshotai/kimi-k3.1-pro	deepinfra,together,fireworks	medium
+hy4	tencent/hy4	deepinfra,together	medium
+minimax-m3.1-flash	minimax/minimax-m3.1-flash	fireworks,together,parasail	medium

@@ -1,0 +1,76 @@
+{
+  "goal": "dark hard groove",
+  "song": {
+    "tempo": 132,
+    "isPlaying": false,
+    "rootNote": 0,
+    "scaleName": "Major",
+    "signatureNumerator": 4,
+    "signatureDenominator": 4,
+    "selectedTrack": 0,
+    "scriptVersion": 17,
+    "cuePoints": [],
+    "cuePointsTotal": 0,
+    "setId": null,
+    "setName": null,
+    "setPath": null
+  },
+  "tracks": [
+    {
+      "name": "1-MIDI",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [],
+      "arrangementNotes": {},
+      "notes": {}
+    },
+    {
+      "name": "2-MIDI",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [],
+      "arrangementNotes": {},
+      "notes": {}
+    },
+    {
+      "name": "3-Audio",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": false,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [],
+      "arrangementNotes": {},
+      "notes": {}
+    },
+    {
+      "name": "4-Audio",
+      "volumeDb": "0.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": false,
+      "silent": false,
+      "clips": [],
+      "devices": [],
+      "racks": [],
+      "arrangement": [],
+      "arrangementNotes": {},
+      "notes": {}
+    }
+  ]
+}

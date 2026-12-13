@@ -1,0 +1,277 @@
+{
+  "goal": "dark techno, harder kicks",
+  "song": {
+    "tempo": 160,
+    "isPlaying": false,
+    "rootNote": 0,
+    "scaleName": "Minor",
+    "signatureNumerator": 4,
+    "signatureDenominator": 4,
+    "selectedTrack": 0,
+    "scriptVersion": 17,
+    "cuePoints": [
+      {
+        "name": "Build",
+        "time": 0
+      },
+      {
+        "name": "Final Drop",
+        "time": 32
+      }
+    ],
+    "cuePointsTotal": 2,
+    "setId": null,
+    "setName": null,
+    "setPath": null
+  },
+  "tracks": [
+    {
+      "name": "909 Kick",
+      "volumeDb": "-6.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Simpler"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "909 Kick",
+          "start": 32.0,
+          "length": 32.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 60,
+            "start": 0.0
+          },
+          {
+            "pitch": 60,
+            "start": 1.0
+          },
+          {
+            "pitch": 60,
+            "start": 2.0
+          },
+          {
+            "pitch": 60,
+            "start": 3.0
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Rawstyle Kick",
+      "volumeDb": "-8.0 dB",
+      "mute": true,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Simpler"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Rawstyle Kick",
+          "start": 32.0,
+          "length": 32.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 60,
+            "start": 0.0
+          },
+          {
+            "pitch": 60,
+            "start": 0.75
+          },
+          {
+            "pitch": 60,
+            "start": 1.5
+          },
+          {
+            "pitch": 60,
+            "start": 2.0
+          },
+          {
+            "pitch": 60,
+            "start": 2.75
+          },
+          {
+            "pitch": 60,
+            "start": 3.25
+          },
+          {
+            "pitch": 60,
+            "start": 3.5
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Kick Room",
+      "volumeDb": "-12.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Simpler"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Kick Room",
+          "start": 32.0,
+          "length": 32.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 60,
+            "start": 0.0
+          },
+          {
+            "pitch": 60,
+            "start": 1.0
+          },
+          {
+            "pitch": 60,
+            "start": 2.0
+          },
+          {
+            "pitch": 60,
+            "start": 2.5
+          },
+          {
+            "pitch": 60,
+            "start": 3.0
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Clap",
+      "volumeDb": "-4.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Simpler"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Clap",
+          "start": 0.0,
+          "length": 64.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 60,
+            "start": 1.0
+          },
+          {
+            "pitch": 60,
+            "start": 3.0
+          }
+        ]
+      },
+      "notes": {}
+    },
+    {
+      "name": "Hats",
+      "volumeDb": "-10.0 dB",
+      "mute": false,
+      "solo": false,
+      "midi": true,
+      "silent": false,
+      "clips": [],
+      "devices": [
+        "Simpler"
+      ],
+      "racks": [
+        false
+      ],
+      "arrangement": [
+        {
+          "name": "Hats",
+          "start": 0.0,
+          "length": 64.0,
+          "loop": [
+            0.0,
+            4.0
+          ],
+          "sourceEnd": 4.0
+        }
+      ],
+      "arrangementNotes": {
+        "0": [
+          {
+            "pitch": 60,
+            "start": 0.5
+          },
+          {
+            "pitch": 60,
+            "start": 1.5
+          },
+          {
+            "pitch": 60,
+            "start": 2.5
+          },
+          {
+            "pitch": 60,
+            "start": 3.5
+          }
+        ]
+      },
+      "notes": {}
+    }
+  ]
+}

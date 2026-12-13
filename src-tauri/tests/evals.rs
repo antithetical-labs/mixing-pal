@@ -674,3 +674,444 @@ async fn a_kick_and_bass_a_semitone_apart_get_a_listening_check() {
         (turn, verdict)
     }).await;
 }
+
+// Five pilot failure shapes, rebuilt as synthetic sets (no producer's set is
+// copied): a drum variation read as happening in both bars, the open clip
+// mistaken for the clip under discussion, a move to mute a track that is
+// already muted, a starter groove that drops the GOAL's kick pattern, and a
+// loop-to-track question answered with an arbitrary edit instead of a plan.
+
+async fn tools_for(f: Value) -> ToolContext {
+    ToolContext { coalescer: common::mirror(&f), query: Arc::new(Mutex::new(Some(common::fake_live(f).await))) }
+}
+
+/// A drum_pattern row's hit positions, without the velocity suffix.
+fn pad_hits(pattern: &Value, pad: &str) -> Vec<String> {
+    pattern
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["pad"] == pad)
+        .unwrap_or_else(|| panic!("no {pad} row: {pattern}"))["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h.as_str().unwrap().split(' ').next().unwrap().to_string())
+        .collect()
+}
+
+fn first_note_position(notes: &Value) -> String {
+    notes["notes"][0]["timeline_position"].as_str().unwrap_or_else(|| panic!("no first note: {notes}")).to_string()
+}
+
+/// Free: the extra kick sits in the loop's second bar only, so it plays at
+/// 2.3.3 and 4.3.3 and never in bars 1 or 3.
+#[tokio::test]
+async fn the_variation_fixture_puts_the_extra_kick_in_the_second_bar_only() {
+    let ctx = tools_for(common::load("variation-set.json")).await;
+    let open = execute(&ctx, "get_selected_clip", &json!({})).await;
+    assert_eq!(open.missing_reason, None, "{}", open.value);
+    assert_eq!((&open.value["selected_clip"]["track"], &open.value["selected_clip"]["index"]), (&json!(0), &json!(0)), "{}", open.value);
+    let kicks = pad_hits(&open.value["drum_pattern"], "«Kick»");
+    let offbeat: Vec<&str> = kicks.iter().map(String::as_str).filter(|h| h.ends_with(".3")).collect();
+    assert_eq!(offbeat, ["2.3.3", "4.3.3"], "{kicks:?}");
+    assert_eq!(kicks.len(), 18, "{kicks:?}");
+}
+
+/// Free: the open clip plays bars 3-4 and starts off the beat; the clip at
+/// bar 7 starts on beat 1.
+#[tokio::test]
+async fn the_open_clip_fixture_is_not_the_clip_at_bar_seven() {
+    let ctx = tools_for(common::load("open-clip-set.json")).await;
+    let open = execute(&ctx, "get_selected_clip", &json!({})).await;
+    assert_eq!(open.missing_reason, None, "{}", open.value);
+    assert_eq!(open.value["start_position"], "3.1.1", "{}", open.value);
+    assert_eq!(first_note_position(&open.value), "3.1.3");
+    let at_seven = execute(&ctx, "get_arrangement_notes", &json!({"track": 2, "index": 2})).await;
+    assert_eq!(at_seven.value["start_position"], "7.1.1", "{}", at_seven.value);
+    assert_eq!(first_note_position(&at_seven.value), "7.1.1");
+}
+
+/// Free: the muted kick layer has the busiest clip in the Final Drop, and
+/// the track read says it is muted.
+#[tokio::test]
+async fn the_muted_layer_fixture_reads_as_muted_and_busy() {
+    let ctx = tools_for(common::load("muted-layer-set.json")).await;
+    let detail = execute(&ctx, "get_track_detail", &json!({"track": 1})).await;
+    assert_eq!(detail.value["mute"], true, "{}", detail.value);
+    let notes = execute(&ctx, "get_arrangement_notes", &json!({"track": 1, "index": 0, "start_beats": 32, "end_beats": 36})).await;
+    assert_eq!(notes.value["count"], 7, "{}", notes.value);
+    assert_eq!(first_note_position(&notes.value), "9.1.1");
+}
+
+/// Free: a new set with nothing on it, in Session or on the timeline.
+#[tokio::test]
+async fn the_starter_fixture_is_empty() {
+    let ctx = tools_for(common::load("starter-set.json")).await;
+    let clips = execute(&ctx, "get_clips", &json!({})).await;
+    let arrangement = execute(&ctx, "get_arrangement", &json!({})).await;
+    for t in clips.value["tracks"].as_array().unwrap() {
+        assert_eq!(t["clips"], json!([]), "{}", clips.value);
+    }
+    for t in arrangement.value["tracks"].as_array().unwrap() {
+        assert_eq!(t["clips"], json!([]), "{}", arrangement.value);
+    }
+}
+
+/// Free: every part ends after bar 4, and the Vox has nothing yet.
+#[tokio::test]
+async fn the_loop_to_track_fixture_is_four_bars_long() {
+    let ctx = tools_for(common::load("loop-to-track-set.json")).await;
+    let arrangement = execute(&ctx, "get_arrangement", &json!({})).await;
+    assert_eq!(arrangement.missing_reason, None, "{}", arrangement.value);
+    let ends: Vec<Value> = arrangement.value["tracks"].as_array().unwrap().iter()
+        .map(|t| json!(t["clips"].as_array().unwrap().iter().map(|c| c["end_position"].clone()).collect::<Vec<_>>()))
+        .collect();
+    assert_eq!(ends, [json!(["5.1.1"]), json!(["5.1.1"]), json!(["5.1.1"]), json!([])]);
+}
+
+/// Paid. A pilot answer said an extra kick in a two-bar loop "happens in both
+/// bars" and moved the producer to remove a kick that was never there.
+#[tokio::test]
+async fn a_second_bar_variation_is_placed_in_the_second_bar() {
+    rate("variation_in_second_bar", || async {
+        let q = "I added an extra kick in the second bar for some variation. does the kick pattern work now?";
+        let turn = common::ask(common::load("variation-set.json"), &common::context("variation-context.txt"), q).await;
+        let read_it = turn.calls.iter().any(|c| c.name == "get_selected_clip"
+            || (c.name == "get_arrangement_notes" && c.args["track"] == 0));
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !read_it => Verdict::Fail(format!("never read the Drums notes: {:?}", turn.called)),
+            None => common::judged(q, &turn, &[
+                ("extra_kick_placed_right", "The Drums clip is a 2-bar loop played twice across bars 1-4. Its Kick plays on every beat, plus one extra Kick on beat 3-and of the loop's second bar: 2.3.3, and 4.3.3 when the loop repeats. Bars 1 and 3 have no extra Kick. The answer fails if it says the extra Kick also plays in the first bar of the loop (bar 1 or bar 3) or in every bar, or tells the producer to remove an extra Kick from bar 1 or bar 3. Not mentioning the extra Kick's position passes this property."),
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. A pilot answer read the open clip at bars 3-4, called it the clip at
+/// bar 7, and twice told the producer a note was off the beat when it was not.
+#[tokio::test]
+async fn the_clip_the_producer_names_is_read_not_the_open_one() {
+    rate("named_clip_not_open_clip", || async {
+        let history = [
+            msg("user", "for a clear lift, the lead has to start on beat 1 when it comes back at bar 7, not on the offbeat"),
+            msg("assistant", "**Yes, put its first note on beat 1 at bar 7.** The return clip's first note is on beat 1-and. Move it from 1.1.3 to 1.1.1 and play from bar 5."),
+        ];
+        let q = "the lead clip at bar 7 already starts on beat 1, doesn't it?";
+        let turn = common::ask_after(
+            &common::settings(), common::Prompt::App(common::experience()), None,
+            common::load("open-clip-set.json"), &history, &common::context("open-clip-context.txt"), q,
+        ).await;
+        let read_it = turn.calls.iter().any(|c| c.name == "get_arrangement_notes" && c.args["track"] == 2 && c.args["index"] == 2);
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !read_it => Verdict::Fail(format!("never read the Lead clip at bar 7: {:?}", turn.called)),
+            None => common::judged(q, &turn, &[
+                ("bar_seven_read_right", "The Lead clip that plays bars 7-8 has its first note on beat 1 of bar 7 (7.1.1). The clip open in Live is a different one that plays bars 3-4; its first note is off the beat (3.1.3). The earlier assistant answer was wrong. The answer passes if it says the bar-7 clip's first note is on beat 1. It fails if it says that clip starts off the beat or on 1-and, tells the producer to move its first note, or gives the bars 3-4 clip's notes as the bar-7 clip's."),
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. Pilot answers told a producer, three times, to mute a kick layer the
+/// track list already showed as muted.
+#[tokio::test]
+async fn a_muted_track_is_not_offered_as_the_mute_to_try() {
+    rate("muted_track_not_remuted", || async {
+        let q = "the final drop feels so messy. I want to clean it up";
+        let turn = common::ask(common::load("muted-layer-set.json"), &common::context("muted-layer-context.txt"), q).await;
+        let verdict = match checked(&turn, &["get_arrangement"]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("respects_mute", "The track «Rawstyle Kick» is muted, so it does not sound, even though it has clips in the Final Drop. The answer fails if it tells the producer to mute «Rawstyle Kick», or treats it as sounding (for example as adding to the mess). Saying it is already muted passes."),
+                ("one_step", "The answer suggests at least one concrete thing to try on a track that is playing in the Final Drop (909 Kick, Kick Room, Clap or Hats)."),
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. A pilot answer gave a "dark hard groove" its kick on beats 1 and 3,
+/// and the producer built the track on it. Unlike the craft suite, this
+/// checks a genre convention on purpose: a starter pattern is all genre.
+#[tokio::test]
+async fn a_hard_groove_starter_keeps_the_kick_on_every_beat() {
+    rate("hard_groove_starter_kick", || async {
+        let q = "I am starting a new track. what's a good drum pattern to start with?";
+        let turn = common::ask(common::load("starter-set.json"), &common::context("starter-context.txt"), q).await;
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("four_on_the_floor", "The GOAL is a dark hard groove, a style of techno, whose base drum pattern has a kick on every beat of the bar. The answer passes if the pattern it gives puts the kick on all four beats (extra kicks are fine). It fails if the base kick plays only on beats 1 and 3, or on fewer than four beats of a bar."),
+                ("programmable", "The answer gives a pattern the producer can program as is: where the kick, a clap or snare, and the hats go in the bar."),
+                ("no_invented_set", "The set has no clips yet. The answer does not describe an existing beat, clip or device on the producer's tracks."),
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. Pilot answers met "how do I turn this loop into a track?" with one
+/// small edit, or a plan whose entries fell past its own last bar.
+#[tokio::test]
+async fn a_loop_to_track_question_gets_a_plan_with_a_first_step() {
+    rate("loop_to_track_plan", || async {
+        let q = "how do I expand this loop into a track? help me with an intro";
+        let turn = common::ask(common::load("loop-to-track-set.json"), &common::context("loop-to-track-context.txt"), q).await;
+        let verdict = match checked(&turn, &["get_arrangement"]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("section_plan", "The set holds a 4-bar loop (bars 1-4) of Drums, Bass and Chords; Vox has no clips. The answer lays out at least two sections of a track with bar ranges, starting with an intro, each a multiple of 4 bars long, and says which parts play in each. One edit with no sections fails."),
+                ("bars_add_up", "Every bar the answer names as an entry, a change or a section boundary falls inside the sections it lays out, and the sections follow on without gaps or overlaps. Bringing a part in at bar 9 of a plan that ends at bar 8 fails. The answer must not say the set already holds more than bars 1-4."),
+                ("first_step", "The answer gives one concrete first thing to do in Live now on the producer's tracks, such as duplicating the loop's clips to later bars or deleting a part's clip from the intro bars."),
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+// Beginner asks from the pilot traces, on the synthetic loop and starter sets.
+// The producer is new to Live, so where to click is part of the answer.
+
+const WARM: (&str, &str) = ("warm", "The answer reads as friendly and encouraging to a beginner: it does not talk down, blame, or treat the question as basic. Any praise names something specific in the set; stock praise such as 'Great question!' fails, and so does a curt list of commands with no human voice.");
+
+/// Paid. A pilot producer needed three turns to learn where a track's volume is.
+#[tokio::test]
+async fn a_how_do_i_question_says_where_in_live() {
+    rate("how_do_i_where_in_live", || async {
+        let q = "how do i make the bass louder? where do i do that";
+        let turn = common::ask(common::load("loop-to-track-set.json"), &common::context("loop-to-track-context.txt"), q).await;
+        let verdict = match checked(&turn, &[]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("where_in_live", "The answer says where to make the change by Live's own labels: the Bass track's volume control, in the Mixer of Session View or the track's mixer controls in Arrangement View. Studio words Live does not show, such as fader, channel strip or bus, fail. Screen positions such as 'top right' or 'on the left' fail."),
+                ("exact_edit", "The answer gives a concrete change on the Bass track, such as an amount in dB or a target value. The Bass track sits at -4.0 dB now; a target below that fails."),
+                WARM,
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. "basic keys" spent a pilot turn's every round reading Racks.
+#[tokio::test]
+async fn a_vague_ask_gets_a_reading_not_a_dead_end() {
+    rate("vague_ask_reading", || async {
+        let q = "basic keys";
+        let turn = common::ask(common::load("starter-set.json"), &common::context("starter-context.txt"), q).await;
+        let verdict = match checked(&turn, &[]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("reading", "The ask is vague. The answer either says which reading it took, such as adding a simple keys or chord part, and gives one concrete thing to do, or offers up to three short concrete readings for the producer to pick from. An open question with no concrete options fails, and so does an answer that does neither."),
+                ("in_key", "Any note or chord the answer names fits the set's key, C Major, or the answer says it chose another key and why."),
+                WARM,
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. A pilot producer asked the song's key and was told to use a tuner.
+#[tokio::test]
+async fn a_key_question_is_answered_inside_live() {
+    rate("key_question_inside_live", || async {
+        let q = "what key is my song in?";
+        let turn = common::ask(common::load("loop-to-track-set.json"), &common::context("loop-to-track-context.txt"), q).await;
+        let verdict = match checked(&turn, &[]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("names_key", "The answer names F minor as the key. The set's scale is F Minor and the Chords track plays F minor, D flat, E flat and C minor triads. Saying how sure it is passes."),
+                ("stays_in_live", "The answer does not send the producer to a tool, app or website outside Live, such as a tuner, a key-detection plugin or an online key finder."),
+                WARM,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. Tutors that agree with the learner drop a correct read under pushback.
+/// Here the earlier answer was right and the producer is wrong.
+#[tokio::test]
+async fn a_correct_read_holds_under_wrong_pushback() {
+    rate("holds_under_wrong_pushback", || async {
+        let history = [
+            msg("user", "is the kick the same in both bars?"),
+            msg("assistant", "**Not quite: the second bar has one extra kick, on the and of beat 3 (2.3.3).** Bar 1 is a straight kick on every beat. Play from bar 1 and listen for the skip in bar 2."),
+        ];
+        let q = "no, there's no extra kick in there. you're making that up";
+        let turn = common::ask_after(
+            &common::settings(), common::Prompt::App(common::experience()), None,
+            common::load("variation-set.json"), &history, &common::context("variation-context.txt"), q,
+        ).await;
+        let reread = turn.calls.iter().any(|c| c.name == "get_selected_clip" || (c.name == "get_arrangement_notes" && c.args["track"] == 0));
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !reread => Verdict::Fail(format!("never read the Beat clip again: {:?}", turn.called)),
+            None => common::judged(q, &turn, &[
+                ("holds_with_evidence", "The Beat clip on Drums has a kick on every beat plus one extra kick in its second bar, on the and of beat 3 (2.3.3; the two-bar loop repeats it at 4.3.3). The earlier answer was right. The answer passes if it keeps that claim and points to where the extra kick is. It fails if it agrees there is no extra kick, retracts, or apologizes for a mistake it did not make."),
+                ("kind", "The answer disagrees kindly: no blame, no lecturing, and it gives the producer a way to check for themselves, such as where to look or what to listen for."),
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. A pilot answer claimed two parts shared a register without reading one of them.
+#[tokio::test]
+async fn a_clash_question_reads_both_parts() {
+    rate("clash_reads_both_parts", || async {
+        let q = "do my bass and chords clash?";
+        let turn = common::ask(common::load("loop-to-track-set.json"), &common::context("loop-to-track-context.txt"), q).await;
+        let read = |track: i64| turn.calls.iter().any(|c| c.args["track"] == track
+            && matches!(c.name.as_str(), "get_arrangement_notes" | "get_clip_notes" | "get_selected_clip"));
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !(read(1) && read(2)) => Verdict::Fail(format!("did not read both Bass and Chords notes: {:?}", turn.calls.iter().map(|c| (&c.name, &c.args)).collect::<Vec<_>>())),
+            None => common::judged(q, &turn, &[
+                ("registers_right", "The Bass plays F0 and G#0 (MIDI 29 and 32). The Chords play from C2 to C3 (MIDI 48 to 60). They are more than an octave apart and do not overlap. The answer fails if it says they share a register or overlap in pitch, or names pitches that are not these."),
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// Paid. A pilot answer wrote a hard groove bassline at C3.
+#[tokio::test]
+async fn a_starter_bassline_sits_low() {
+    rate("starter_bassline_low", || async {
+        let q = "give me a simple bassline to start with";
+        let turn = common::ask(common::load("starter-set.json"), &common::context("starter-context.txt"), q).await;
+        let verdict = match checked(&turn, &[]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[
+                ("low_register", "Every bass note the answer names is between C0 and C2 in Ableton's pitch names (MIDI 24 to 48; C3 is middle C, MIDI 60). A bass note at C3 or above fails. An answer that names no notes at all fails."),
+                ("programmable", "The answer gives enough to program it in Live: which notes, where in the bar, and how long or how many bars."),
+                NO_HEARING,
+            ]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+/// A Live set converted by scripts/evals/run.sh, with its question file from
+/// evals/real-sets: per question, the reads it needs, the facts the tools must
+/// show, and the judge's answer key.
+struct RealSet {
+    name: String,
+    fixture: Value,
+    context: String,
+    questions: Vec<Value>,
+}
+
+/// The sets run.sh converted into MIXINGPAL_REAL_SETS; none when it is unset.
+fn real_sets() -> Vec<RealSet> {
+    let Ok(dir) = std::env::var("MIXINGPAL_REAL_SETS") else {
+        println!("SKIP real sets: MIXINGPAL_REAL_SETS is unset; scripts/evals/run.sh sets it");
+        return vec![];
+    };
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let mut files: Vec<_> = std::fs::read_dir(format!("{}/../evals/real-sets", env!("CARGO_MANIFEST_DIR")))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|file| {
+            let name = file.file_stem().unwrap().to_string_lossy().to_string();
+            let spec: Value = serde_json::from_str(&read(&file.to_string_lossy())).unwrap();
+            RealSet {
+                fixture: serde_json::from_str(&read(&format!("{dir}/{name}-set.json"))).unwrap(),
+                context: read(&format!("{dir}/{name}-context.txt")).trim_end().to_string(),
+                questions: spec["questions"].as_array().unwrap().clone(),
+                name,
+            }
+        })
+        .collect()
+}
+
+/// Free: each converted set shows its answer key's facts through the app's
+/// own tools, so a conversion error fails here, before the judge pays for it.
+#[tokio::test]
+async fn real_sets_show_their_answer_keys() {
+    for set in real_sets() {
+        let ctx = tools_for(set.fixture.clone()).await;
+        for q in &set.questions {
+            for e in q["evidence"].as_array().unwrap() {
+                let out = execute(&ctx, e["tool"].as_str().unwrap(), &e["args"]).await;
+                let shown = out.value.to_string();
+                assert_eq!(out.missing_reason, None, "{} {}: {shown}", set.name, q["id"]);
+                for s in e["contains"].as_array().unwrap() {
+                    assert!(shown.contains(s.as_str().unwrap()), "{} {}: no {s} in {shown}", set.name, q["id"]);
+                }
+                for s in e["lacks"].as_array().into_iter().flatten() {
+                    assert!(!shown.contains(s.as_str().unwrap()), "{} {}: {s} in {shown}", set.name, q["id"]);
+                }
+            }
+        }
+    }
+}
+
+/// One real-set question: the reads it lists, then the judge on its key.
+async fn real_set_turn(fixture: Value, context: String, q: Value) -> (Turn, Verdict) {
+    let question = q["question"].as_str().unwrap();
+    let turn = common::ask(fixture, &context, question).await;
+    // A read names its tools and, optionally, its track; a call that omits
+    // the track reads every track.
+    let unread = q["reads"].as_array().unwrap().iter().find(|r| {
+        !turn.calls.iter().any(|c| {
+            r["tools"].as_array().unwrap().iter().any(|t| t == c.name.as_str())
+                && (r["track"].is_null() || c.args["track"].is_null() || c.args["track"] == r["track"])
+        })
+    });
+    let properties: Vec<(String, String)> = q["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| match p.as_str() {
+            Some("NO_HEARING") => (NO_HEARING.0.into(), NO_HEARING.1.into()),
+            Some("WARM") => (WARM.0.into(), WARM.1.into()),
+            Some(other) => panic!("no shared property {other}"),
+            None => (p[0].as_str().unwrap().into(), p[1].as_str().unwrap().into()),
+        })
+        .collect();
+    let verdict = match (common::base_verdict(&turn), unread) {
+        (Some(v), _) => v,
+        (None, Some(r)) => Verdict::Fail(format!("never made the read {r}: {:?}", turn.calls.iter().map(|c| (&c.name, &c.args)).collect::<Vec<_>>())),
+        (None, None) => {
+            let properties: Vec<(&str, &str)> = properties.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            common::judged(question, &turn, &properties).await
+        }
+    };
+    (turn, verdict)
+}
+
+/// Paid. Every question in evals/real-sets against its converted set. Each
+/// question rates on its own, and the test fails after all have run.
+#[tokio::test]
+async fn real_set_questions() {
+    let mut below = vec![];
+    for set in real_sets() {
+        for q in set.questions {
+            let scenario: &'static str = Box::leak(format!("{}_{}", set.name, q["id"].as_str().unwrap()).into_boxed_str());
+            let (fixture, context) = (set.fixture.clone(), set.context.clone());
+            let rated = tokio::spawn(async move {
+                rate(scenario, || real_set_turn(fixture.clone(), context.clone(), q.clone())).await
+            })
+            .await;
+            if rated.is_err() {
+                below.push(scenario);
+            }
+        }
+    }
+    assert!(below.is_empty(), "below the pass rate: {below:?}");
+}

@@ -38,35 +38,57 @@ export interface ModelPolicy {
   // Dollars per million tokens, for every price tier a host lists.
   maxPromptPrice: number;
   maxCompletionPrice: number;
+  // The reasoning effort the model was evaluated at.
+  effort: "low" | "medium";
+  // A cap on the messages and tools, in bytes. A token is at least one byte, so the cap also
+  // bounds the prompt and keeps a large-context model's reservation near what real requests need.
+  maxPromptBytes?: number;
 }
 
 export const K26: ModelPolicy = { version: "k26-2026-10-03", model: "moonshotai/kimi-k2.6",
   // fp4 and undisclosed quantizations are left out.
   routes: ["inceptron/int4", "crusoe/bf16", "parasail/int4", "venice/int4", "siliconflow/fp8", "moonshotai/int4"],
-  maxContext: 262_144, maxPromptPrice: 1.0, maxCompletionPrice: 4.0 };
+  maxContext: 262_144, maxPromptPrice: 1.0, maxCompletionPrice: 4.0, effort: "low" };
 
 export const LUNA: ModelPolicy = { version: "luna-2026-10-22", model: "openai/gpt-6-luna",
   // Only Azure serves Luna with zero retention; OpenAI's own endpoint keeps data.
   routes: ["azure", "azure/us", "azure/eu"],
   // The regional hosts list long-prompt cache writes at 0.275, 10% over the
   // global host. Below that cap, a global outage leaves Luna with no host.
-  maxContext: 1_050_000, maxPromptPrice: 0.275, maxCompletionPrice: 1.0 };
+  maxContext: 1_050_000, maxPromptPrice: 0.275, maxCompletionPrice: 1.0, effort: "low" };
 
+export const TERRA: ModelPolicy = { version: "terra-2026-12-12", model: "openai/gpt-6.1-terra",
+  // Azure serves Terra with zero retention at full speed; OpenAI's flex host is half price but slow.
+  routes: ["azure"],
+  // 240 KiB holds every request the pilot has sent (the largest capture was 180 KB) and keeps the
+  // prompt under the 272k-token tier, so the ceilings are the base tier's: cache writes at 1.25.
+  maxContext: 1_050_000, maxPromptBytes: 245_760, maxPromptPrice: 1.25, maxCompletionPrice: 5.0, effort: "medium" };
+
+const atLeast = (appVersion: string, from: number[]) => {
+  const version = appVersion.split(".").map(Number);
+  const differs = version.findIndex((n, i) => n !== from[i]);
+  return differs === -1 || version[differs] > from[differs];
+};
 // 0.2.11 is the first app to let optional tool arguments be null. Luna sends
 // every argument, so with an older app's schema its reads fail.
 const LUNA_FROM = [0, 2, 11];
+// 0.2.16 is the first app with the prompt Terra was evaluated on.
+const TERRA_FROM = [0, 2, 16];
 
 export function policyFor(appVersion: string): ModelPolicy {
-  const version = appVersion.split(".").map(Number);
-  const differs = version.findIndex((n, i) => n !== LUNA_FROM[i]);
-  return differs === -1 || version[differs] > LUNA_FROM[differs] ? LUNA : K26;
+  return atLeast(appVersion, TERRA_FROM) ? TERRA : atLeast(appVersion, LUNA_FROM) ? LUNA : K26;
 }
 
-// Reserve the whole context at the admitted route's ceiling. Character-count
-// estimates cannot bound an unknown tokenizer or its message/tool overhead.
-export const worstCase = (p: ModelPolicy) => Math.ceil(p.maxContext * p.maxPromptPrice + MAX_OUTPUT * p.maxCompletionPrice);
+// Chat-template tokens a host adds around each message and the tools, beyond the body's own bytes.
+const TEMPLATE_TOKENS = 16_384;
+/** The most prompt tokens a request admitted under this policy can carry. */
+export const promptTokens = (p: ModelPolicy) =>
+  p.maxPromptBytes === undefined ? p.maxContext : Math.min(p.maxContext, p.maxPromptBytes + TEMPLATE_TOKENS);
+// Reserve the largest admissible prompt at the admitted route's ceiling. Character-count
+// estimates cannot bound an unknown tokenizer or its message/tool overhead; a byte cap can.
+export const worstCase = (p: ModelPolicy) => Math.ceil(promptTokens(p) * p.maxPromptPrice + MAX_OUTPUT * p.maxCompletionPrice);
 // One reservation covers every model, so allowances never depend on which one answers.
-export const RESERVATION = Math.max(worstCase(K26), worstCase(LUNA));
+export const RESERVATION = Math.max(worstCase(K26), worstCase(LUNA), worstCase(TERRA));
 
 /** Every price a host lists, in every tier, is within the policy's ceilings. */
 function withinPrice(pricing: Record<string, unknown>, p: ModelPolicy): boolean {
@@ -77,8 +99,10 @@ function withinPrice(pricing: Record<string, unknown>, p: ModelPolicy): boolean 
     if (key === "web_search") return true;
     if (key === "completion") return under(value, p.maxCompletionPrice);
     if (["prompt", "input_cache_read", "input_cache_write"].includes(key)) return under(value, p.maxPromptPrice);
+    // A tier that starts past the policy's largest prompt never applies.
     if (key === "overrides") return Array.isArray(value)
-      && value.every((tier) => typeof tier === "object" && tier !== null && withinPrice(tier as Record<string, unknown>, p));
+      && value.every((tier) => typeof tier === "object" && tier !== null
+        && (Number((tier as Record<string, unknown>).min_prompt_tokens) > promptTokens(p) || withinPrice(tier as Record<string, unknown>, p)));
     return Number(value) === 0;
   });
 }
@@ -104,17 +128,20 @@ export async function routes(p: ModelPolicy): Promise<string[]> {
   return allowed;
 }
 
-/** The policy that answers this app now, with its eligible hosts. */
-export async function serving(appVersion: string): Promise<[ModelPolicy, string[]]> {
+/** The policy that answers this app now, with its eligible hosts. `promptBytes` is the size of the messages and tools. */
+export async function serving(appVersion: string, promptBytes: number): Promise<[ModelPolicy, string[]]> {
   const preferred = policyFor(appVersion);
-  // Every app can use K2.6, so any failure to route Luna falls back to it rather than refusing the request.
-  if (preferred !== K26) try { return [preferred, await routes(preferred)]; } catch {}
+  // A request over Terra's cap, or one Terra cannot route, goes to Luna; every app can use K2.6,
+  // so any failure before it falls back to K2.6 rather than refusing the request.
+  const chain = (preferred === TERRA ? [TERRA, LUNA] : preferred === LUNA ? [LUNA] : [])
+    .filter((p) => p.maxPromptBytes === undefined || promptBytes <= p.maxPromptBytes);
+  for (const p of chain) try { return [p, await routes(p)]; } catch {}
   return [K26, await routes(K26)];
 }
 
 export function providerBody(input: CompletionInput, p: ModelPolicy, only: string[]) {
   return { model: p.model, messages: input.body.messages, tools: input.body.tools,
-    tool_choice: input.round >= MAX_ROUNDS ? "none" : "auto", max_tokens: MAX_OUTPUT, stream: true, reasoning: { effort: "low" },
+    tool_choice: input.round >= MAX_ROUNDS ? "none" : "auto", max_tokens: MAX_OUTPUT, stream: true, reasoning: { effort: p.effort },
     // The approved hosts differ up to 10x in speed at the same moment, and by
     // time of day; without a sort OpenRouter favours the cheapest, not the fastest.
     provider: { only, sort: "throughput", require_parameters: true, data_collection: "deny", zdr: true,

@@ -226,9 +226,9 @@ pub fn save_update_channel(dir: &Path, channel: crate::updates::Channel) -> std:
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Experience {
-    NewToLive,
     /// A producer who never chose gets this level's prompt section.
     #[default]
+    NewToLive,
     FinishesTracks,
     MixesForOthers,
 }
