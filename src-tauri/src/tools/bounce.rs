@@ -256,7 +256,7 @@ async fn probe_bounce(path: PathBuf) -> Result<ProbeInfo, AnalysisError> {
 
 fn bar_arg(args: &Value, name: &str) -> Result<Option<f64>, ()> {
     match args.get(name) {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(v) => match v.as_f64() {
             Some(f) if f.is_finite() && f >= 1.0 => Ok(Some(f)),
             _ => Err(()),
@@ -266,7 +266,7 @@ fn bar_arg(args: &Value, name: &str) -> Result<Option<f64>, ()> {
 
 fn section_arg(args: &Value) -> Result<Option<String>, ()> {
     match args.get("section") {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(v) => match v.as_str() {
             Some(s) if !s.trim().is_empty() => Ok(Some(s.trim().to_lowercase())),
             _ => Err(()),
