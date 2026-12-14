@@ -74,6 +74,7 @@
   line-height: 1.55;
   color: var(--text-faint);
   max-width: 46ch;
+  margin: var(--space-3-5) 0 0;
 }
 
 .setup__shot {
@@ -104,7 +105,7 @@
 
 .setup__primary {
   background: var(--accent);
-  border: none;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
   padding: 9px 18px;
   font: inherit;
@@ -114,8 +115,15 @@
   cursor: pointer;
 }
 
+.setup__primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
 .setup__primary:disabled {
-  opacity: 0.55;
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--text-faint);
+  opacity: 1;
   cursor: default;
 }
 
@@ -206,7 +214,7 @@
   height: 7px;
   border-radius: var(--radius-pill);
   background: var(--ok);
-  box-shadow: 0 0 9px rgba(94, 214, 160, 0.75);
+  box-shadow: 0 0 9px var(--ok-glow);
   display: inline-block;
   margin-right: 9px;
 }
@@ -231,8 +239,8 @@
 }
 
 .setup__error {
-  background: rgba(224, 108, 92, 0.1);
-  border: 1px solid rgba(224, 108, 92, 0.28);
+  background: var(--error-bg);
+  border: 1px solid var(--error-border);
   border-radius: var(--radius-control);
   padding: 11px 13px;
   font-size: 13.5px;

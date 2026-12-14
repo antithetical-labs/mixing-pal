@@ -48,7 +48,7 @@ describe("setup", () => {
   it("asks how the producer works on the connected screen, with no separate Got it", () => {
     const html = render("connected");
     expect(html).toContain("I can see <b>3 tracks</b>: Pad, Drums, Vox…");
-    expect(html).toContain("I read your settings: devices, faders, routing and notes. I can&#x27;t hear your audio");
+    expect(html).toContain("I read your Live set: tracks, devices, volume, routing, and notes.");
     expect(html).toContain("How do you work in Live?");
     for (const label of ["New to Live", "I finish tracks", "I mix for other people"]) expect(html).toContain(label);
     expect(html).not.toContain("Got it");

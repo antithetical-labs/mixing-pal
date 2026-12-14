@@ -28,20 +28,15 @@ import { Outcome, withTrackRead } from "../notes/outcomes";
 import { SetRow } from "./SetRow";
 import { starterQuestions } from "./examples";
 import { GOAL_MAX_LENGTH } from "./goal";
-import { WhatICanSee } from "./WhatICanSee";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
 
 const MAX_HISTORY_MESSAGES = 12;
 
-function WaveformIcon() {
+function AttachFileIcon() {
   return (
     <svg className="card__bounce-icon" viewBox="0 0 12 12" aria-hidden="true">
-      <line x1="2" y1="4.5" x2="2" y2="7.5" />
-      <line x1="4" y1="2.5" x2="4" y2="9.5" />
-      <line x1="6" y1="1.5" x2="6" y2="10.5" />
-      <line x1="8" y1="3.5" x2="8" y2="8.5" />
-      <line x1="10" y1="5" x2="10" y2="7" />
+      <path d="M8.6 3.7L4.7 7.6a1.15 1.15 0 0 0 1.63 1.63l4.2-4.2a2.25 2.25 0 0 0-3.18-3.18L2.9 6.3a3.3 3.3 0 0 0 4.67 4.67l3.6-3.6" />
     </svg>
   );
 }
@@ -662,6 +657,7 @@ export function Conversation({
               <button
                 key={q}
                 className="card__example"
+                disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
                 onClick={() => {
                   setInput(q);
                   inputRef.current?.focus();
@@ -742,7 +738,7 @@ export function Conversation({
                 onClick={() => void handlePickBounce()}
                 title={`Replace mix export (${bounce.name})`}
               >
-                <WaveformIcon />
+                <AttachFileIcon />
                 <span className="card__bounce-name">{bounce.name}</span>
               </button>
               <button
@@ -782,7 +778,7 @@ export function Conversation({
             title={bounce === null ? "Attach an exported mix for audio analysis" : `Replace mix export (${bounce.name})`}
             onClick={() => void handlePickBounce()}
           >
-            <WaveformIcon />
+            <AttachFileIcon />
           </button>
         </div>
         {/* Permanent and non-dismissible. From here the app can state wrong
@@ -799,7 +795,6 @@ export function Conversation({
           })()}
         </div>
       </div>
-      <WhatICanSee state={state} />
     </>
   );
 }

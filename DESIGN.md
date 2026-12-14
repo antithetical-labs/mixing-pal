@@ -26,6 +26,7 @@ The existing CSS variables remain the source of truth. This React app does not u
 
 ```css
 :root {
+  color-scheme: dark;
   --surface: #0d070b;
   --surface-raised: #191116;
   --surface-sunken: #080508;
@@ -41,8 +42,13 @@ The existing CSS variables remain the source of truth. This React app does not u
   --brand-core: #83f700;
   --accent: #83f700;
   --accent-hover: #67d000;
+  --accent-border: rgba(131, 247, 0, 0.35);
+  --accent-glow: rgba(131, 247, 0, 0.16);
   --ok: #83f700;
+  --ok-glow: rgba(131, 247, 0, 0.38);
   --error: #ff2f3a;
+  --error-bg: rgba(255, 47, 58, 0.1);
+  --error-border: rgba(255, 47, 58, 0.32);
   --radius-card: 12px;
   --radius-control: 8px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -76,10 +82,10 @@ The existing CSS variables remain the source of truth. This React app does not u
 - Prompt ideas are 44px minimum-height buttons. They fill the composer but never send a request.
 - An answer's feedback stays out of the way: nothing sits under a fresh answer, a rated one gets one muted result line, and a ⋯ menu right after each question holds “Change how it went” and “Report a problem”. Reporting is never only in a menu: the footer's one line always reads “AI can make mistakes. Report a problem”, which reports the newest answer when there is one, and a failed answer shows “Report this” right under it. The check-in “How did the last move go?” appears flat in the footer above the composer only when the producer comes back, never as a card, and never blocks the composer.
 - After a break of 3 hours or more, a set reopens on a flat “Last time” recap: the producer's last question, the newest three rated moves with what they heard, and the newest two decided notes. It stands in for the earlier answers, which unfold from “Show N earlier answers”. It never repeats the move the check-in asks about. × hides it until the next break. A shorter break shows the full thread.
-- `:focus-visible` uses the existing 2px accent outline. Buttons retain default, hover, active, disabled, error, and success states where applicable.
+- `:focus-visible` uses the existing 2px accent outline. Buttons retain default, hover, active, disabled, error, and success states where applicable. Disabled primary actions step back to a calm neutral raised surface with `--border` and `--text-faint` instead of dimming `--accent`.
 - Motion is limited to 120ms colour transitions and respects existing reduced-motion rules.
-
-- Settings has a fixed title and Done footer around one scrollable body. Its controls use the same neutral outline; download and restart use `--accent`. Update details show the version only.
+- The main card keeps only what the producer needs while writing: header (Live status, optional `Listen` waveform toggle), goal + notes row, conversation body, and composer (with a paperclip icon for attaching a mix export). Diagnostic details ("What I can see" and last-turn trace) live inside Settings → Diagnostics, never on the main card.
+- Settings has a fixed title and Done footer around one scrollable body. Sections open with Answers and Account (unless an app update is available, downloading, or ready, which rises to the top), followed by App updates, Live connector, Diagnostics, and Support. Its controls use the same neutral outline; download and restart use `--accent`. Update details show the version only.
 - An available update opens a compact dialog on the chat screen. “Not now”, the close button, and Escape dismiss it for that version during the app session. Review opens Settings; downloading and restarting remain separate actions. The dialog never opens over onboarding or the collapsed pill.
 - Onboarding progress sits 32px below the window edge, aligned with the 40px content inset. Content starts 24px below it.
 

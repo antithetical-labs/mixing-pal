@@ -116,7 +116,7 @@ export function Card({
         connected={connected}
         onCollapse={onCollapse}
         showConnection={!needsAccount}
-        liveAudio={liveAudio}
+        liveAudio={settingsOpen ? null : liveAudio}
         togglingLiveAudio={togglingLiveAudio}
         onToggleLiveAudio={() => void toggleLiveAudio()}
       />
@@ -124,7 +124,7 @@ export function Card({
         <div className="card__audio-warn" role="status">
           <span>No audio signal from Live. Allow System Audio Recording.</span>
           <button type="button" className="card__audio-warn-action" onClick={() => void openAudioCaptureSettings()}>
-            Open Settings
+            System Settings
           </button>
         </div>
       )}
@@ -137,7 +137,7 @@ export function Card({
           in Conversation's state, the same reason App hides the card. */}
       {settingsOpen && (
         <div className="card__settings">
-          <Advanced onReport={openReport} updates={updates} account={account} experience={experience} scriptVersion={state.scriptVersion} onClose={onCloseSettings} />
+          <Advanced state={state} onReport={openReport} updates={updates} account={account} experience={experience} scriptVersion={state.scriptVersion} onClose={onCloseSettings} />
         </div>
       )}
       <div className={`card__main${settingsOpen ? " card__main--hidden" : ""}`}>

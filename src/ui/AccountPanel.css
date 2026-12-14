@@ -149,6 +149,14 @@
   background: var(--accent-hover);
 }
 
+/* Calm inactive surface so a disabled primary CTA does not read as muddy olive-green. */
+.account .account__primary:disabled {
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--text-faint);
+  opacity: 1;
+}
+
 .account .account__secondary {
   width: 100%;
   margin-top: var(--space-2);

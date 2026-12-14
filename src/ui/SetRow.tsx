@@ -128,6 +128,7 @@ export function SetRow({
               {editing === b.id ? (
                 <input
                   className="notes__input"
+                  aria-label="Edit note"
                   autoFocus
                   value={draft}
                   maxLength={BULLET_MAX_CHARS}
@@ -167,6 +168,7 @@ export function SetRow({
             </select>
             <input
               className="notes__input"
+              aria-label="Add a note"
               value={adding}
               maxLength={BULLET_MAX_CHARS}
               placeholder="Add a note…"

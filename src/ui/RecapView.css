@@ -40,6 +40,12 @@
   color: var(--text-secondary);
 }
 
+.recap__dismiss:focus-visible,
+.recap__fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .recap__lines {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
