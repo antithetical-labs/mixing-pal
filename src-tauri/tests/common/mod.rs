@@ -1535,7 +1535,7 @@ pub async fn ask_with_bounce(
     question: &str,
     bounce: Option<&BounceAttachment>,
 ) -> Turn {
-    ask_after_with_bounce(
+    ask_after_with_audio(
         &settings(),
         Prompt::App(experience()),
         None,
@@ -1544,6 +1544,28 @@ pub async fn ask_with_bounce(
         context,
         question,
         bounce,
+        None,
+    )
+    .await
+}
+
+/// `ask` with in-memory captured live audio snapshots for `get_live_audio`.
+pub async fn ask_with_live_audio(
+    f: Value,
+    context: &str,
+    question: &str,
+    live_audio: Option<&LiveAudioState>,
+) -> Turn {
+    ask_after_with_audio(
+        &settings(),
+        Prompt::App(experience()),
+        None,
+        f,
+        &[],
+        context,
+        question,
+        None,
+        live_audio,
     )
     .await
 }
@@ -1593,10 +1615,10 @@ pub async fn ask_after(
     context: &str,
     question: &str,
 ) -> Turn {
-    ask_after_with_bounce(s, prompt, temperature, f, history, context, question, None).await
+    ask_after_with_audio(s, prompt, temperature, f, history, context, question, None, None).await
 }
 
-pub async fn ask_after_with_bounce(
+pub async fn ask_after_with_audio(
     s: &Settings,
     prompt: Prompt,
     temperature: Option<f64>,
@@ -1605,6 +1627,7 @@ pub async fn ask_after_with_bounce(
     context: &str,
     question: &str,
     bounce: Option<&BounceAttachment>,
+    live_audio: Option<&LiveAudioState>,
 ) -> Turn {
     let turn_started = std::time::Instant::now();
     let ctx = ToolContext {
@@ -1703,7 +1726,7 @@ pub async fn ask_after_with_bounce(
             called.push(call.function.name.clone());
             let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(json!({}));
             let result: ToolResult =
-                execute_with_bounce(&ctx, bounce, &call.function.name, &args).await;
+                execute_with_audio(&ctx, bounce, live_audio, &call.function.name, &args).await;
             calls.push(ToolCallRecord::new(
                 call.function.name.clone(), args.clone(), serde_json::to_value(&result).unwrap(),
             ));

@@ -326,4 +326,22 @@ describe("the focus line", () => {
     const withBounce = buildContext(focused, "dark garage", [], [], 0, "Track Mix 3.wav");
     expect(withBounce).toContain("BOUNCE  «Track Mix 3.wav»");
   });
+
+  it("includes LIVE AUDIO status only when live listening is enabled", () => {
+    expect(buildContext(focused, "dark garage")).not.toContain("LIVE AUDIO");
+    expect(
+      buildContext(focused, "dark garage", [], [], 0, null, {
+        enabled: false,
+        captures: ["Mix"],
+        permission_needed: false,
+      }),
+    ).not.toContain("LIVE AUDIO");
+
+    const withCaptures = buildContext(focused, "dark garage", [], [], 0, null, {
+      enabled: true,
+      captures: ["Mix", "Bass", "Drums"],
+      permission_needed: false,
+    });
+    expect(withCaptures).toContain("LIVE AUDIO  listening (captured: Mix, «Bass», «Drums»)");
+  });
 });

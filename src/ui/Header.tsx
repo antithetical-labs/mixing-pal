@@ -1,28 +1,64 @@
 import { BrandMark } from "./BrandMark";
+import { LiveAudioStatus } from "../model/liveAudio";
+
+function ListenIcon() {
+  return (
+    <svg className="card__listen-icon" viewBox="0 0 12 12" aria-hidden="true">
+      <line x1="2" y1="4.5" x2="2" y2="7.5" />
+      <line x1="4" y1="2.5" x2="4" y2="9.5" />
+      <line x1="6" y1="1.5" x2="6" y2="10.5" />
+      <line x1="8" y1="3.5" x2="8" y2="8.5" />
+      <line x1="10" y1="5" x2="10" y2="7" />
+    </svg>
+  );
+}
 
 /**
- * Three elements and nothing else: the mark, is it connected, and a way
- * to close.
+ * The top bar: the mark, the Live connection, an optional quiet Live Listening
+ * toggle (macOS 14.2+), and the collapse chevron.
  *
  * The connection is a dot with the word "Live" beside it. A dot alone
  * asked the producer to guess what it measured; the word says which connection,
  * the colour says whether it holds, and the title says both in a sentence.
  * The failure banner under the header carries the words on failure.
- *
- * No tempo, no key, no track count. Live shows all three, larger and more
- * accurately, and mirroring them would make this a worse copy of a window
- * that is already open. They live in the disclosure below, where the job
- * is proof rather than information.
  */
 export function Header({
   connected,
   onCollapse,
   showConnection = true,
+  liveAudio = null,
+  togglingLiveAudio = false,
+  onToggleLiveAudio,
 }: {
   connected: boolean;
   onCollapse: () => void;
   showConnection?: boolean;
+  liveAudio?: LiveAudioStatus | null;
+  togglingLiveAudio?: boolean;
+  onToggleLiveAudio?: () => void;
 }) {
+  const showListen = showConnection && connected && liveAudio?.supported === true && onToggleLiveAudio !== undefined;
+  const listenLabel = !liveAudio?.enabled
+    ? "Listen"
+    : liveAudio.permission_needed
+      ? "Audio access"
+      : "Listening";
+  const listenTitle = !liveAudio?.enabled
+    ? "Listen locally to Ableton Live while playing"
+    : liveAudio.permission_needed
+      ? "No audio signal from Live. Click to stop listening, or open System Settings below."
+      : liveAudio.captures.length > 0
+        ? `Listening to Live (heard: ${liveAudio.captures.join(", ")}). Click to stop.`
+        : "Listening to Live. Press Play in Live to capture audio. Click to stop.";
+  const listenClass = [
+    "card__listen",
+    liveAudio?.enabled ? "card__listen--on" : "",
+    liveAudio?.enabled && liveAudio.hearing_audio ? "card__listen--hearing" : "",
+    liveAudio?.enabled && liveAudio.permission_needed ? "card__listen--warn" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div className="card__header">
       <BrandMark />
@@ -34,6 +70,19 @@ export function Header({
           <span className={`card__dot ${connected ? "card__dot--ok" : "card__dot--error"}`} />
           Live
         </span>
+      )}
+      {showListen && (
+        <button
+          type="button"
+          className={listenClass}
+          aria-pressed={liveAudio.enabled}
+          disabled={togglingLiveAudio}
+          onClick={onToggleLiveAudio}
+          title={listenTitle}
+        >
+          <ListenIcon />
+          <span>{listenLabel}</span>
+        </button>
       )}
       <button className="card__chevron" onClick={onCollapse} title="Collapse">
         ⌄

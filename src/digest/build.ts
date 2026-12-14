@@ -94,6 +94,7 @@ export function buildContext(
   outcomes: Outcome[] = [],
   now: number = Math.floor(Date.now() / 1000),
   bounce: string | null = null,
+  liveAudio: { enabled: boolean; captures: string[]; permission_needed: boolean } | null = null,
 ): string {
   const lines: string[] = [];
 
@@ -157,6 +158,17 @@ export function buildContext(
   const trimmedBounce = bounce?.trim() ?? "";
   if (trimmedBounce !== "") lines.push(`BOUNCE  ${fence(trimmedBounce)}`);
 
+  if (liveAudio?.enabled) {
+    if (liveAudio.permission_needed) {
+      lines.push("LIVE AUDIO  listening enabled, but no audio signal yet (macOS System Audio Recording permission may be off)");
+    } else if (liveAudio.captures.length > 0) {
+      const labels = liveAudio.captures.map((c) => (c === "Mix" ? "Mix" : fence(c))).join(", ");
+      lines.push(`LIVE AUDIO  listening (captured: ${labels})`);
+    } else {
+      lines.push("LIVE AUDIO  listening (press Play in Live to capture)");
+    }
+  }
+
   // The set's outcomes, the producer's and the model's. Ids so a retirement can name
   // one; ages in the recap line's words; "producer's" so the model knows what it
   // cannot retire. The text is fenced like every other string the model did
@@ -216,6 +228,7 @@ export function buildContext(
       "track use get_device_chains; for what is inside a Rack use get_rack_contents; " +
       "for the sample behind an audio clip or Simpler use get_sample; " +
       "for loudness, spectrum, low-end peak Hz, and stereo width of an attached bounce use get_bounce; " +
+      "for recent live audio captured while Live plays (mix and soloed tracks) use get_live_audio; " +
       "for what plays where on the timeline use get_arrangement; for the notes " +
       "in a timeline clip use get_arrangement_notes; for one device's parameter " +
       "values (including on returns/master, or filtered by name) use get_device_params; " +

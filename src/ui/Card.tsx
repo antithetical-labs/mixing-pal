@@ -14,6 +14,7 @@ import { Connection } from "./Connection";
 import { Advanced } from "./Advanced";
 import { AccountState } from "../model/account";
 import { ExperienceState } from "../model/experience";
+import { LiveAudioStatus, getLiveAudioStatus, openAudioCaptureSettings, setLiveAudioEnabled } from "../model/liveAudio";
 import { AccountPanel } from "./AccountPanel";
 
 export function Card({
@@ -52,6 +53,45 @@ export function Card({
   onCloseSettings: () => void;
 }) {
   const [report, setReport] = useState<(ReportTarget & { accountId: string; email: string }) | null>(null);
+  const [liveAudio, setLiveAudio] = useState<LiveAudioStatus | null>(null);
+  const [togglingLiveAudio, setTogglingLiveAudio] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getLiveAudioStatus().then(
+      (s) => { if (!cancelled && s && typeof s.supported === "boolean") setLiveAudio(s); },
+      () => {},
+    );
+    return () => { cancelled = true; };
+  }, [connected]);
+
+  useEffect(() => {
+    if (!liveAudio?.enabled) return;
+    let cancelled = false;
+    const id = setInterval(() => {
+      getLiveAudioStatus().then(
+        (s) => { if (!cancelled && s && typeof s.supported === "boolean") setLiveAudio(s); },
+        () => {},
+      );
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [liveAudio?.enabled]);
+
+  async function toggleLiveAudio() {
+    if (togglingLiveAudio || !liveAudio?.supported) return;
+    setTogglingLiveAudio(true);
+    try {
+      const next = await setLiveAudioEnabled(!liveAudio.enabled);
+      if (next && typeof next.supported === "boolean") setLiveAudio(next);
+    } catch {
+      // Ignore transient IPC errors; next status poll reconciles.
+    } finally {
+      setTogglingLiveAudio(false);
+    }
+  }
   const openReport = account.view?.id && account.view.email ? (target: ReportTarget) =>
     setReport({ ...target, accountId: account.view!.id!, email: account.view!.email! }) : undefined;
   useEffect(() => { setReport(null); }, [account.view?.id]);
@@ -72,7 +112,22 @@ export function Card({
   // exchange opts back in. See dragRegions.test.ts.
   return (
     <div className="card" data-tauri-drag-region="deep">
-      <Header connected={connected} onCollapse={onCollapse} showConnection={!needsAccount} />
+      <Header
+        connected={connected}
+        onCollapse={onCollapse}
+        showConnection={!needsAccount}
+        liveAudio={liveAudio}
+        togglingLiveAudio={togglingLiveAudio}
+        onToggleLiveAudio={() => void toggleLiveAudio()}
+      />
+      {!needsAccount && connected && !settingsOpen && liveAudio?.enabled && liveAudio.permission_needed && (
+        <div className="card__audio-warn" role="status">
+          <span>No audio signal from Live. Allow System Audio Recording.</span>
+          <button type="button" className="card__audio-warn-action" onClick={() => void openAudioCaptureSettings()}>
+            Open Settings
+          </button>
+        </div>
+      )}
       {updates && onOpenSettings && <UpdateNotice view={updates.view}
         visible={visible && !settingsOpen && !needsAccount && !activeReport} onReview={onOpenSettings} />}
       {activeReport && <ReportProblem key={activeReport.accountId} target={activeReport} accountId={activeReport.accountId}
@@ -100,6 +155,7 @@ export function Card({
           onReport={openReport}
           connected={connected}
           state={state}
+          liveAudio={liveAudio}
           onTurnRunningChange={onTurnRunningChange}
           onAnswer={onAnswer}
         />
