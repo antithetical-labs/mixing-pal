@@ -33,6 +33,18 @@ import { RecapView } from "./RecapView";
 
 const MAX_HISTORY_MESSAGES = 12;
 
+function WaveformIcon() {
+  return (
+    <svg className="card__bounce-icon" viewBox="0 0 12 12" aria-hidden="true">
+      <line x1="2" y1="4.5" x2="2" y2="7.5" />
+      <line x1="4" y1="2.5" x2="4" y2="9.5" />
+      <line x1="6" y1="1.5" x2="6" y2="10.5" />
+      <line x1="8" y1="3.5" x2="8" y2="8.5" />
+      <line x1="10" y1="5" x2="10" y2="7" />
+    </svg>
+  );
+}
+
 /** What a tappable term needs from the answer that holds it. */
 interface TermControls {
   open: number | null;
@@ -358,7 +370,7 @@ export function Conversation({
       setGoal(restoredGoal);
       goalRef.current = restoredGoal;
       setGoalDraft("");
-      setBounce(saved?.bounce ?? null);
+      setBounce(saved?.bounce?.exists ? saved.bounce : null);
       keyRef.current = target;
       setKey(target);
       setThread(merged);
@@ -616,11 +628,6 @@ export function Conversation({
         onGoalChange={changeGoal}
         note={note}
         onNoteChange={changeNote}
-        bounce={bounce}
-        pickingBounce={pickingBounce}
-        bounceDisabled={busy || operations.install}
-        onPickBounce={() => void handlePickBounce()}
-        onClearBounce={() => void handleClearBounce()}
       />
       <div
         ref={scrollBody}
@@ -721,20 +728,60 @@ export function Conversation({
         })()}
         {accessProblem && <div id="chat-access-status" className="card__access-status" role="status">{accessProblem.text}
           {accessProblem.settings && onOpenSettings && <> <button className="card__access-link" onClick={onOpenSettings}>Open Settings</button></>}</div>}
-        <input
-          ref={inputRef}
-          className="card__input"
-          value={input}
-          disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
-          aria-label="Ask about the set"
-          placeholder={busy ? "Answering. Ask the next one after." : "Ask about the set…"}
-          aria-describedby={accessProblem ? "chat-access-status" : undefined}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && send()}
-          // A click counts too: after a send the input keeps focus, so no focus event follows.
-          onFocus={() => offerCheckin.current()}
-          onClick={() => offerCheckin.current()}
-        />
+        {bounce !== null && (
+          <div className="card__bounce-bar">
+            <div className="card__bounce-chip">
+              <button
+                type="button"
+                className="card__bounce-file"
+                disabled={busy || operations.install || pickingBounce}
+                aria-busy={pickingBounce || undefined}
+                onClick={() => void handlePickBounce()}
+                title={`Replace mix export (${bounce.name})`}
+              >
+                <WaveformIcon />
+                <span className="card__bounce-name">{bounce.name}</span>
+              </button>
+              <button
+                type="button"
+                className="card__bounce-clear"
+                disabled={busy || operations.install || pickingBounce}
+                aria-label="Remove mix export"
+                title="Remove mix export"
+                onClick={() => void handleClearBounce()}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="card__composer">
+          <input
+            ref={inputRef}
+            className="card__input"
+            value={input}
+            disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
+            aria-label="Ask about the set"
+            placeholder={busy ? "Answering. Ask the next one after." : "Ask about the set…"}
+            aria-describedby={accessProblem ? "chat-access-status" : undefined}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && send()}
+            // A click counts too: after a send the input keeps focus, so no focus event follows.
+            onFocus={() => offerCheckin.current()}
+            onClick={() => offerCheckin.current()}
+          />
+          <button
+            type="button"
+            className={`card__attach${bounce !== null ? " card__attach--active" : ""}`}
+            disabled={busy || operations.install || pickingBounce}
+            aria-busy={pickingBounce || undefined}
+            aria-label={bounce === null ? "Attach mix export" : `Replace mix export (${bounce.name})`}
+            title={bounce === null ? "Attach an exported mix for audio analysis" : `Replace mix export (${bounce.name})`}
+            onClick={() => void handlePickBounce()}
+          >
+            <WaveformIcon />
+          </button>
+        </div>
         {/* Permanent and non-dismissible. From here the app can state wrong
             things fluently, in prose, about the producer's music, and it cannot hear
             any of it. */}

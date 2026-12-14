@@ -376,6 +376,14 @@ Ordered. Each item says what, why, size, and what it waits on.
        (master bus or soloed track). Keep a passive Max for Live track tap
        secondary because it requires Live Suite or Max for Live.
 
+22. **Reference track library.** Waits on item 21. A separate view where the
+    producer keeps a local library of analyzed reference tracks and pulls one
+    or more into the current session for comparison. All audio stays on disk
+    and only compact local DSP profiles (7-band tonal balance, low-end peak,
+    `<150 Hz` stereo width, loudness/crest per section) enter a turn, so the
+    model can compare the producer's own rendered mix or live audio against
+    their chosen references without guessing from raw mixer knobs.
+
 ## When the waitlist says go
 
 All specced or named already. The order is fixed by the gate.

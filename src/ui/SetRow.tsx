@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { GOAL_MAX_LENGTH } from "./goal";
-import { BounceView } from "../model/threads";
 import { BULLET_KINDS, BULLET_MAX_CHARS, Bullet, BulletKind, Note, addBullet, deleteBullet, editBullet } from "../notes/note";
 
 // Same persistence pattern as the disclosure: survive a webview reload, and
@@ -42,48 +41,16 @@ function now(): number {
  * the producer's words edits, a click on the chip opens, and a click beside them
  * moves. The list opts out so its scrollbar scrolls.
  */
-function WaveformIcon() {
-  return (
-    <svg className="card__bounce-icon" viewBox="0 0 12 12" aria-hidden="true">
-      <line x1="2" y1="4.5" x2="2" y2="7.5" />
-      <line x1="4" y1="2.5" x2="4" y2="9.5" />
-      <line x1="6" y1="1.5" x2="6" y2="10.5" />
-      <line x1="8" y1="3.5" x2="8" y2="8.5" />
-      <line x1="10" y1="5" x2="10" y2="7" />
-    </svg>
-  );
-}
-
-function MissingIcon() {
-  return (
-    <svg className="card__bounce-icon card__bounce-icon--warn" viewBox="0 0 12 12" aria-hidden="true">
-      <circle cx="6" cy="6" r="4.75" />
-      <line x1="6" y1="3.5" x2="6" y2="6.4" />
-      <circle cx="6" cy="8.4" r="0.6" className="card__bounce-icon-dot" />
-    </svg>
-  );
-}
-
 export function SetRow({
   goal,
   onGoalChange,
   note,
   onNoteChange,
-  bounce = null,
-  pickingBounce = false,
-  bounceDisabled = false,
-  onPickBounce,
-  onClearBounce,
 }: {
   goal: string;
   onGoalChange: (value: string) => void;
   note: Note;
   onNoteChange: (next: Note) => boolean;
-  bounce?: BounceView | null;
-  pickingBounce?: boolean;
-  bounceDisabled?: boolean;
-  onPickBounce?: () => void;
-  onClearBounce?: () => void;
 }) {
   const [editingGoal, setEditingGoal] = useState(false);
   const empty = goal.trim() === "";
@@ -153,55 +120,6 @@ export function SetRow({
           Notes · {note.bullets.length}
         </button>
       </div>
-      {onPickBounce && (
-        <div className="card__bounce-row">
-          <span className="card__label card__goal-label">Bounce</span>
-          {bounce === null ? (
-            <button
-              type="button"
-              className="card__bounce-add"
-              disabled={bounceDisabled || pickingBounce}
-              aria-busy={pickingBounce || undefined}
-              onClick={onPickBounce}
-              title="Attach an exported audio file for this set"
-            >
-              <WaveformIcon />
-              <span>{pickingBounce ? "Choosing…" : "Attach audio…"}</span>
-            </button>
-          ) : (
-            <div className={`card__bounce-chip${bounce.exists ? "" : " card__bounce-chip--missing"}`}>
-              <button
-                type="button"
-                className="card__bounce-file"
-                disabled={bounceDisabled || pickingBounce}
-                aria-busy={pickingBounce || undefined}
-                onClick={onPickBounce}
-                title={
-                  bounce.exists
-                    ? `Replace bounce (${bounce.name})`
-                    : `File moved. Click to pick it again (${bounce.name})`
-                }
-              >
-                {bounce.exists ? <WaveformIcon /> : <MissingIcon />}
-                <span className="card__bounce-name">{bounce.name}</span>
-                {!bounce.exists && <span className="card__bounce-status">Missing</span>}
-              </button>
-              {onClearBounce && (
-                <button
-                  type="button"
-                  className="card__bounce-clear"
-                  disabled={bounceDisabled || pickingBounce}
-                  aria-label="Remove bounce"
-                  title="Remove bounce"
-                  onClick={onClearBounce}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
       {open && (
         <div id="notes-panel" className="notes__panel" data-tauri-drag-region="false">
           {note.bullets.map((b) => (

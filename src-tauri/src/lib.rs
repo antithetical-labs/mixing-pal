@@ -707,7 +707,10 @@ fn load_thread(
         bounce_state.set(None);
         return Ok(None);
     };
-    let attachment = t.bounce_path.map(tools::bounce::BounceAttachment::new);
+    let attachment = t
+        .bounce_path
+        .map(tools::bounce::BounceAttachment::new)
+        .filter(|a| a.view().exists);
     let bounce = attachment.as_ref().map(tools::bounce::BounceAttachment::view);
     bounce_state.set(attachment);
     Ok(Some(LoadedThread {

@@ -537,8 +537,8 @@ describe("terms the producer can tap", () => {
   });
 });
 
-describe("bounce row", () => {
-  it("disables the picker while choosing, attaches the file, and clears it", async () => {
+describe("bounce attachment in composer", () => {
+  it("disables the attach button while choosing, shows the chip once attached, and clears it", async () => {
     let resolvePick!: (value: { name: string; exists: boolean }) => void;
     const picked = new Promise<{ name: string; exists: boolean }>((resolve) => { resolvePick = resolve; });
     vi.mocked(invoke).mockImplementation(async (command) => {
@@ -552,21 +552,22 @@ describe("bounce row", () => {
     />);
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
 
-    const add = screen.getByRole("button", { name: "Attach audio…" }) as HTMLButtonElement;
-    fireEvent.click(add);
-    expect(add.disabled).toBe(true);
-    expect(add.textContent).toBe("Choosing…");
+    const attach = screen.getByRole("button", { name: "Attach mix export" }) as HTMLButtonElement;
+    fireEvent.click(attach);
+    expect(attach.disabled).toBe(true);
+    expect(attach.getAttribute("aria-busy")).toBe("true");
 
     await act(async () => { resolvePick({ name: "Patience_mix3.wav", exists: true }); });
     expect(screen.getByRole("button", { name: "Patience_mix3.wav" })).toBeTruthy();
-    const remove = screen.getByRole("button", { name: "Remove bounce" });
+    const remove = screen.getByRole("button", { name: "Remove mix export" });
 
     await act(async () => { fireEvent.click(remove); });
     expect(invoke).toHaveBeenCalledWith("clear_bounce");
-    expect(screen.getByRole("button", { name: "Attach audio…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Patience_mix3.wav" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach mix export" })).toBeTruthy();
   });
 
-  it("marks a moved bounce as missing alongside its filename", async () => {
+  it("quietly ignores a moved bounce instead of surfacing broken-file UI", async () => {
     vi.mocked(invoke).mockResolvedValue({
       exchanges: [], goal: "dark garage", saved_at: 1, next_bullet: 1, note: [],
       bounce: { name: "Patience_mix3.wav", exists: false },
@@ -576,6 +577,7 @@ describe("bounce row", () => {
       connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
     />);
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
-    expect(screen.getByRole("button", { name: /Patience_mix3\.wav.*Missing/ })).toBeTruthy();
+    expect(screen.queryByText(/Patience_mix3\.wav/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach mix export" })).toBeTruthy();
   });
 });

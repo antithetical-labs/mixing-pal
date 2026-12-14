@@ -105,197 +105,8 @@
   padding: var(--space-2) var(--space-4);
 }
 
-.card__bounce-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  padding: 0 var(--space-4) var(--space-2-5);
-}
-
-/* The attached bounce is a file artifact, not inline prose like Goal: a quiet
-   raised pill when empty, and a single composed chip with a 24px clear target
-   once attached. */
-.card__bounce-add {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  min-height: 24px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 0 var(--space-2-5);
-  font: inherit;
-  font-size: var(--text-xs);
-  letter-spacing: 0.2px;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: border-color 120ms ease-out, color 120ms ease-out;
-}
-
-.card__bounce-add:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
-.card__bounce-add:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.card__bounce-add:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.card__bounce-chip {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 24px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  transition: border-color 120ms ease-out;
-}
-
-.card__bounce-chip:has(button:not(:disabled)):hover {
-  border-color: var(--border-strong);
-}
-
-.card__bounce-chip--missing {
-  border-color: color-mix(in srgb, var(--warn-label) 50%, var(--border));
-}
-
-.card__bounce-chip--missing:has(button:not(:disabled)):hover {
-  border-color: color-mix(in srgb, var(--warn-label) 75%, var(--border));
-}
-
-.card__bounce-file {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: 1;
-  min-width: 0;
-  min-height: 24px;
-  background: none;
-  border: none;
-  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-  padding: 0 var(--space-2) 0 var(--space-2-5);
-  font: inherit;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: color 120ms ease-out;
-}
-
-.card__bounce-file:only-child {
-  border-radius: var(--radius-pill);
-  padding-right: var(--space-2-5);
-}
-
-.card__bounce-file:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.card__bounce-file:active:not(:disabled) {
-  color: var(--text-muted);
-}
-
-.card__bounce-file:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.card__bounce-icon {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.35;
-  stroke-linecap: round;
-  color: var(--text-muted);
-}
-
-.card__bounce-add:hover:not(:disabled) .card__bounce-icon,
-.card__bounce-file:hover:not(:disabled) .card__bounce-icon {
-  color: var(--text-secondary);
-}
-
-.card__bounce-icon--warn,
-.card__bounce-file:hover:not(:disabled) .card__bounce-icon--warn {
-  color: var(--warn-label);
-}
-
-.card__bounce-icon-dot {
-  fill: currentColor;
-  stroke: none;
-}
-
-.card__bounce-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card__bounce-status {
-  flex: none;
-  font-size: var(--text-xs);
-  letter-spacing: 0.2px;
-  color: var(--warn-label);
-  white-space: nowrap;
-}
-
-.card__bounce-clear {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  background: none;
-  border: none;
-  border-left: 1px solid var(--border);
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-  padding: 0;
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: 1;
-  color: var(--glyph-faint);
-  cursor: pointer;
-  transition: color 120ms ease-out;
-}
-
-.card__bounce-chip--missing .card__bounce-clear {
-  border-left-color: color-mix(in srgb, var(--warn-label) 35%, var(--border));
-}
-
-.card__bounce-clear:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.card__bounce-clear:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .card__bounce-add,
-  .card__bounce-chip,
-  .card__bounce-file,
-  .card__bounce-clear {
-    transition: none;
-  }
-
-  .card__bounce-add:active:not(:disabled) {
-    transform: none;
-  }
-}
-
 .card__goal-label {
   flex: none;
-  min-width: 2.75rem;
 }
 
 .card__goal,
@@ -454,7 +265,7 @@
 .card__input:focus-visible,
 .card__goal:focus-visible,
 .card__goal-input:focus-visible,
-.card__bounce-add:focus-visible,
+.card__attach:focus-visible,
 .card__bounce-file:focus-visible,
 .card__bounce-clear:focus-visible,
 .card__chevron:focus-visible,
@@ -889,6 +700,205 @@
 
 .card__input:focus {
   border-color: var(--border-strong);
+}
+
+/* Composer shell: holds the text input and the quiet waveform button on the
+   right so attaching a mix export costs zero vertical space until used. */
+.card__composer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-2-5);
+  transition: border-color 120ms ease-out;
+}
+
+.card__composer:focus-within {
+  border-color: var(--border-strong);
+}
+
+.card__composer:has(.card__input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card__composer:has(.card__input:disabled) {
+  opacity: 0.55;
+}
+
+.card__composer .card__input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: var(--space-1) 0;
+  opacity: 1;
+}
+
+.card__composer .card__input:focus-visible {
+  outline: none;
+}
+
+.card__attach {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 0;
+  color: var(--glyph-faint);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.card__attach .card__bounce-icon {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+
+.card__attach--active {
+  color: var(--text-secondary);
+}
+
+.card__attach:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.card__attach:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.card__attach:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.card__bounce-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.card__bounce-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 24px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  transition: border-color 120ms ease-out;
+}
+
+.card__bounce-chip:has(button:not(:disabled)):hover {
+  border-color: var(--border-strong);
+}
+
+.card__bounce-file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  padding: 0 var(--space-2) 0 var(--space-2-5);
+  font: inherit;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+
+.card__bounce-file:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.card__bounce-file:active:not(:disabled) {
+  color: var(--text-muted);
+}
+
+.card__bounce-file:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.card__bounce-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  color: var(--text-muted);
+}
+
+.card__bounce-file:hover:not(:disabled) .card__bounce-icon {
+  color: var(--text-secondary);
+}
+
+.card__bounce-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card__bounce-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  background: none;
+  border: none;
+  border-left: 1px solid var(--border);
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1;
+  color: var(--glyph-faint);
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+
+.card__bounce-clear:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.card__bounce-clear:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card__composer,
+  .card__attach,
+  .card__bounce-chip,
+  .card__bounce-file,
+  .card__bounce-clear {
+    transition: none;
+  }
+
+  .card__attach:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .card__disclaimer {
