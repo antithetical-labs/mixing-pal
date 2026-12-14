@@ -204,7 +204,7 @@ await page.getByLabel('Ask about the set',{exact:true}).press('Enter');
 await page.waitForFunction(()=>!!window.finishModel);
 await page.evaluate(()=>{window.finishModel('A paragraph of advice that wraps across several lines in this narrow window.\n\n'.repeat(30));window.finishModel=null;});
 await page.locator('.card__answer').last().waitFor();
-await page.waitForTimeout(150);
+await page.waitForFunction(ceiling=>innerHeight===ceiling,ceiling);
 await page.screenshot({path:`${artifacts}/long-answer-${ceiling}.png`});
 const layout=await page.evaluate(()=>{
   const rect=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {top:r.top,bottom:r.bottom};};

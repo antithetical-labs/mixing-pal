@@ -95,10 +95,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/release-bin"
-          curl -fsSL 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-macos.zip' -o "$RUNNER_TEMP/release-bin/minisign.zip"
-          printf '%s  %s\n' '89000b19535765f9cffc65a65d64a820f433ef6db8020667f7570e06bf6aac63' "$RUNNER_TEMP/release-bin/minisign.zip" | shasum -a 256 -c -
+          # 0.11 is the last universal (x86_64 + arm64) macOS archive; 0.12 is arm64-only.
+          curl -fsSL 'https://github.com/jedisct1/minisign/releases/download/0.11/minisign-0.11-macos.zip' -o "$RUNNER_TEMP/release-bin/minisign.zip"
+          printf '%s  %s\n' 'e7c410ae8b8960d7087392472b040bda9b2f307c76df0384ac37f9ad103fc893' "$RUNNER_TEMP/release-bin/minisign.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/release-bin/minisign.zip" minisign -d "$RUNNER_TEMP/release-bin"
           chmod +x "$RUNNER_TEMP/release-bin/minisign"
+          "$RUNNER_TEMP/release-bin/minisign" -v
           printf '%s\n' "$RUNNER_TEMP/release-bin" >> "$GITHUB_PATH"
       - name: Import Developer ID certificate and updater key
         env:
