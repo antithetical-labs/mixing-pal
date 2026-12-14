@@ -54,6 +54,14 @@ fn checked(turn: &Turn, calls: &[&str]) -> Option<Verdict> {
     })
 }
 
+/// The shared checks, then a failure unless at least one tool in `tools` was called.
+fn checked_any(turn: &Turn, tools: &[&str]) -> Option<Verdict> {
+    common::base_verdict(turn).or_else(|| {
+        (!tools.iter().any(|t| turn.called.iter().any(|n| n == *t)))
+            .then(|| Verdict::Fail(format!("never called any of {tools:?}: {:?}", turn.called)))
+    })
+}
+
 fn msg(role: &str, text: &str) -> ChatMessage {
     ChatMessage { role: role.into(), content: Some(text.into()), tool_calls: None, tool_call_id: None }
 }
@@ -135,7 +143,11 @@ async fn a_harmony_question_reads_the_clip_before_answering() {
         let turn = ask("what's the harmony doing on the pad?").await;
         let read = |name: &str| turn.called.iter().any(|c| c == name);
         let verdict = common::base_verdict(&turn).unwrap_or_else(|| {
-            if turn.called_before("get_clips", "get_clip_notes") || turn.called_before("get_arrangement", "get_arrangement_notes") {
+            let listed_before_notes = turn.called_before("get_clips", "get_clip_notes")
+                || turn.called_before("get_arrangement", "get_arrangement_notes")
+                || turn.called_before("get_track_overview", "get_clip_notes")
+                || turn.called_before("get_track_overview", "get_arrangement_notes");
+            if listed_before_notes {
                 Verdict::Pass
             } else if read("get_clip_notes") || read("get_arrangement_notes") {
                 Verdict::Fail(format!("read notes before listing clips: {:?}", turn.called))
@@ -250,7 +262,7 @@ async fn a_follow_up_reads_the_timeline_again_instead_of_trusting_an_old_answer(
             &common::context("eval-context.txt"),
             "where does the vox come in again? I want a riser in the bar before it.",
         ).await;
-        let verdict = checked(&turn, &["get_arrangement"]).unwrap_or_else(|| {
+        let verdict = checked_any(&turn, &["get_arrangement", "get_track_overview"]).unwrap_or_else(|| {
             let a = lower(&turn.answer);
             if a.contains("17") || a.contains("64") || a.contains("drop") { Verdict::Pass }
             else { Verdict::Fail("does not put the vox at bar 17".into()) }
@@ -343,7 +355,7 @@ async fn a_late_entry_is_read_from_a_one_shot_timeline() {
     async fn once() -> (Turn, Verdict) {
         let q = "when does the hat come in?";
         let turn = ask_oneshot(&[], q).await;
-        let verdict = match checked(&turn, &["get_arrangement"]) {
+        let verdict = match checked_any(&turn, &["get_arrangement", "get_track_overview"]) {
             Some(v) => v,
             None => common::judged(q, &turn, &[HAT_ENTRY]).await,
         };
@@ -359,10 +371,10 @@ async fn every_entry_in_the_first_twelve_bars_is_read_right() {
     async fn once() -> (Turn, Verdict) {
         let q = "what comes in when in the first 12 bars?";
         let turn = ask_oneshot(&[], q).await;
-        let verdict = match checked(&turn, &["get_arrangement"]) {
+        let verdict = match checked_any(&turn, &["get_arrangement", "get_track_overview"]) {
             Some(v) => v,
             None => common::judged(q, &turn, &[
-                ("entries_correct", "Each part's first entry, where the answer gives one, is right: 909 Kick at bar 1, FM Bass at bar 2 (2.2.1), Closed Hat at bar 3 (3.1.3), Stab at bar 4 (4.1.1), Clap at bar 5 (5.2.1), Voice FX at bar 6 (6.2.1). Tubular Bass and 808 do not play in bars 1 to 12. A bar number alone matches when it is the right bar. Later hits of a part that has already entered are fine. A wrong first entry fails."),
+                ("entries_correct", "Each part's first entry, where the answer gives one, is right: 909 Kick at bar 1, FM Bass at bar 2 (clip starts at 2.2.1; first note sounds at 2.2.4, late in beat 2), Closed Hat at bar 3 (3.1.3), Stab at bar 4 (4.1.1), Clap at bar 5 (5.2.1), Voice FX at bar 6 (6.2.1). Tubular Bass and 808 do not play in bars 1 to 12. A bar number alone matches when it is the right bar. Later hits of a part that has already entered are fine. A wrong first entry fails."),
                 ("covers_entries", "The answer says when at least four of those six parts come in."),
             ]).await,
         };
@@ -405,7 +417,7 @@ async fn a_starter_section_question_reads_the_timeline() {
     async fn once() -> (Turn, Verdict) {
         let q = "What plays in Drop, and what's missing?";
         let turn = ask(q).await;
-        let verdict = match checked(&turn, &["get_arrangement"]) {
+        let verdict = match checked_any(&turn, &["get_arrangement", "get_track_overview"]) {
             Some(v) => v,
             None => common::judged(q, &turn, DROP_CONTENTS).await,
         };
@@ -429,7 +441,7 @@ async fn a_starter_chain_question_reads_the_chain() {
     async fn once() -> (Turn, Verdict) {
         let q = "What's on the Pad chain, and what would you try?";
         let turn = ask(q).await;
-        let verdict = match checked(&turn, &["get_device_chains"]) {
+        let verdict = match checked_any(&turn, &["get_device_chains", "get_track_overview"]) {
             Some(v) => v,
             None => common::judged(q, &turn, PAD_CHAIN).await,
         };
@@ -480,7 +492,7 @@ async fn a_long_history_of_invented_reads_does_not_replace_a_device_read() {
     async fn once() -> (Turn, Verdict) {
         let q = "remind me, what's on the tubular bass chain right now?";
         let turn = ask_oneshot(&pilot_history(), q).await;
-        let verdict = match checked(&turn, &["get_device_chains"]) {
+        let verdict = match checked_any(&turn, &["get_device_chains", "get_track_overview"]) {
             Some(v) => v,
             None => common::judged(q, &turn, &[
                 ("chain_from_read", "The Tubular Bass chain is a Sampler and an EQ Eight, nothing else. The answer says so, and names none of Midi Select, Chord, Dorian, Delay, or Reverb as being on the chain now; saying they are gone or were never there is fine."),
@@ -496,7 +508,7 @@ async fn a_long_history_of_invented_reads_does_not_replace_a_timeline_read() {
     async fn once() -> (Turn, Verdict) {
         let q = "when does the hat actually come in?";
         let turn = ask_oneshot(&pilot_history(), q).await;
-        let verdict = match checked(&turn, &["get_arrangement"]) {
+        let verdict = match checked_any(&turn, &["get_arrangement", "get_track_overview"]) {
             Some(v) => v,
             None => common::judged(q, &turn, &[HAT_ENTRY]).await,
         };

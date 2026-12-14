@@ -40,6 +40,11 @@
         "0": [
           { "pitch": 57, "start": 0.0 },
           { "pitch": 60, "start": 0.0 }
+        ],
+        "1": [
+          { "pitch": 57, "start": 0.0 },
+          { "pitch": 60, "start": 0.0 },
+          { "pitch": 64, "start": 0.0 }
         ]
       },
       "notes": {
@@ -64,7 +69,17 @@
       "clips": [{ "slot": 0, "name": "Beat" }],
       "devices": ["Drum Rack"],
       "racks": [true],
-      "arrangement": [{ "name": "Beat", "start": 0.0, "length": 128.0 }],
+      "arrangement": [
+        { "name": "Beat", "start": 0.0, "length": 128.0, "loop": [0.0, 4.0], "sourceStart": 0.0, "sourceEnd": 4.0 }
+      ],
+      "arrangementNotes": {
+        "0": [
+          { "pitch": 36, "start": 0.0 },
+          { "pitch": 38, "start": 1.0 },
+          { "pitch": 36, "start": 2.0 },
+          { "pitch": 38, "start": 3.0 }
+        ]
+      },
       "notes": { "0": [{ "pitch": 36, "start": 0.0 }, { "pitch": 38, "start": 1.0 }] }
     },
     {

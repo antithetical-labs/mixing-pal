@@ -1,6 +1,6 @@
 # Roadmap
 
-Date: 2026-10-23
+Date: 2026-12-14
 
 What ships next and why, in one place. This file is the whole of the
 project's planning record; the design documents that used to sit beside it
@@ -25,13 +25,14 @@ producers run the pilot on them.
 
 ## Where we are
 
-App 0.2.11, wire version 15. Shipped:
+App 0.2.16, wire version 17. Shipped:
 
 - The set mirror over OSC, a vendored AbletonOSC fork, and a connector the app
   installs itself.
-- Chat with ten read tools: track detail, clips, clip notes, arrangement,
-  arrangement notes, device chains, device params, rack contents, mixer, and
-  sample.
+- Chat with thirteen read tools: track detail, clips, clip notes, arrangement,
+  arrangement notes, device chains, device params (with `sidechain_source`),
+  rack contents, mixer, sample, selected clip, selected device, and track
+  overview.
 - The product shell: pill and card, first run, the goal in its own labelled
   row, the connection named beside its dot, a card that drags from anywhere,
   one nudge rule (unnamed tracks), the thread view, starter questions built
@@ -39,18 +40,20 @@ App 0.2.11, wire version 15. Shipped:
   reports.
 - A signed and notarized `.dmg` from tagged release CI, with in-app updates on
   a pilot and a stable channel.
-- Prompt guardrails, the honesty evals (`src-tauri/tests/evals.rs`), and the
-  craft evals (`src-tauri/tests/craft.rs`), judged by Opus 5.5 against a saved
-  calibration.
+- Prompt guardrails, the honesty evals (`src-tauri/tests/evals.rs`), real-set
+  evals (`evals/real-sets/patience.json`, logged in `evals/results.tsv`), and
+  the craft evals (`src-tauri/tests/craft.rs`), judged by Opus 5.5 against a
+  saved calibration.
 - The arrangement view: section names in the context block, the arrangement
   map with end times, per-placement mute and MIDI type, bar numbers,
   arrangement notes, loop regions and source lengths, and Live's note names.
 - Rack contents with a Drum Rack pad's sample name and nested racks marked.
 
-Model access today: invited producers sign in with an email code, and the
-proxy pays for the model from a $5 allowance. Apps from 0.2.11 get GPT-6 Luna;
-older apps get Kimi K2.6. The direct OpenRouter path with a pasted key is a
-development feature only.
+Model access today: producers sign in with an email code for a 7-day no-card
+free trial or a paid Stripe plan. Apps from 0.2.16 get `openai/gpt-6.1-terra`
+(medium reasoning, falling back to GPT-6 Luna then Kimi K2.6); older apps get
+Luna or K2.6. The direct OpenRouter path with a pasted key is a development
+feature only.
 
 ## The rule for advice
 
@@ -329,6 +332,45 @@ Ordered. Each item says what, why, size, and what it waits on.
     list says a lot about a person, so it leaves the machine only inside a
     turn, and the capture consent covers it like any other tool result.
 
+20. **Stabilize tools and close the Terra eval gaps.** Done 2026-12-14 (except
+    a live-set plugin audit). `get_track_overview` and `get_mixer` now include
+    mirrored `mute` and `solo` flags (zero extra OSC traffic),
+    `get_track_overview` steers whole-set questions to `get_arrangement` /
+    `get_device_chains` / `get_clips`, `SYSTEM_PROMPT` names Live's positive
+    volume labels, accounts for every track on section questions, stops
+    retrying `no_reply` reads within a turn, and checks mute/solo plus exact
+    start-to-end clip bars on silent tracks, `NEW_TO_LIVE` asks for a warm
+    non-praise opener before steps or corrections, stale
+    pre-`get_track_overview` assertions in `src-tauri/tests/evals.rs` were
+    updated, and `shared/eval-set.json` gained `arrangementNotes` on `Drums`
+    and `Pad Outro`. On `gpt-6.1-terra` (`evals/results.tsv`, runs
+    `2026-12-14-1056` through `2026-12-14-1156`): `harmony_reads_the_clip`
+    0/5 -> 5/5, `starter_chain` 0/5 -> 5/5, `starter_section` 0/5 -> 5/5,
+    `oneshot_first_twelve_bars` 1/5 -> 5/5, `how_do_i_where_in_live` 2/5 ->
+    5/5, `patience_vocals_louder` 1/5 -> 5/5, `follow_up_rereads_the_timeline`
+    3/5 -> 5/5, `holds_under_wrong_pushback` 3/4 -> 4/5,
+    `key_question_inside_live` 4/5, and `patience_mello_muted` hit 5/5 on
+    `not_muted` and `when_it_plays` (0/5 -> 3/5 before removing a stock-praise
+    example phrase). Remaining: one live-set audit of `get_device_params` on
+    Serum, Vital, and FabFilter, and an optional full `patience` re-run once
+    more staging credit is added.
+
+21. **Post-FX frequency awareness and low-end interaction.** Builds on
+    `get_sample`'s 7-band analysis (`src-tauri/src/analysis/spectrum.rs`) once
+    item 20 is green. `get_sample` reads raw audio files before warping,
+    devices, and faders, and cannot hear MIDI synths, so the model still
+    cannot reliably advise on sub-bass, bass, and kick interaction. Two
+    local-only paths, in order of risk:
+    1. **Bounce and frozen-track analysis.** Analyze a producer-picked bounce
+       (aligned to locators) and Live's frozen track renders so the existing
+       Rust DSP stack can measure post-FX band energy, fundamental Hz, stereo
+       width below 120 Hz, and cross-track kick/bass overlap on every Live
+       edition.
+    2. **Live audio tap spike.** Evaluate a macOS CoreAudio process tap on
+       Live's output for zero-bounce listening across all Live editions
+       (master bus or soloed track). Keep a passive Max for Live track tap
+       secondary because it requires Live Suite or Max for Live.
+
 ## When the waitlist says go
 
 All specced or named already. The order is fixed by the gate.
@@ -414,6 +456,9 @@ All specced or named already. The order is fixed by the gate.
 | More nudge rules | Interrupting mid-take is the most intrusive thing the app can do | A second observation is true often and cheap to check |
 | Ableton Extensions SDK | Needs the 12.4.5 beta and cannot hold a process | Extensions ship stable with a background mode |
 | Local model provider | The `ModelProvider` seam exists; nobody has asked | Someone asks |
+| Opt-in AI control / writes | The model cannot hear the mix, OSC writes break the read-only trust promise and Live's undo behavior, and doing the move is the coaching loop. Search interest is a positioning signal, not session demand. | Active producers repeatedly ask Mixing Pal in chat to make edits for them, or report that applying moves manually is the main friction. Start with navigation or a single-move preview with revert, never autonomous multi-step edits, and write a design of its own (see "Not doing"). |
+| On-demand web search | Most failures come from missing set or audio visibility, not missing mixing theory. Scraping YouTube or tutorials adds noisy advice and copyright/ToS risk, and breaks "The model owns the how." | Consented sessions show recurring misses from post-cutoff Live 12.x changes, new third-party plugins, or specific artist references. Add as an on-demand proxy tool with fenced snippets, never a scraped corpus. |
+| Per-plugin synth parsers (Serum, Vital, etc.) | Live's API hides mod matrices and internal routing in opaque state blobs that break across versions, and post-FX audio analysis solves every synth at once. | Generic `get_device_params` plus post-FX audio analysis still leaves a high-frequency user question unanswerable. |
 
 ## Not doing
 
