@@ -100,9 +100,10 @@ pub fn mirror(f: &Value) -> Arc<Mutex<Coalescer>> {
         addr: "/live/song/get/num_tracks".into(),
         args: vec![json!(tracks.len())],
     });
-    // The signature, when the fixture carries one, so the note and
-    // arrangement tools render the bar positions production renders.
+    // The tempo and signature, when the fixture carries them, so the note,
+    // arrangement, and bounce tools align bars and seconds as production does.
     for (addr, key) in [
+        ("/live/song/get/tempo", "tempo"),
         ("/live/song/get/signature_numerator", "signatureNumerator"),
         ("/live/song/get/signature_denominator", "signatureDenominator"),
     ] {
@@ -1527,6 +1528,26 @@ pub async fn ask(f: Value, context: &str, question: &str) -> Turn {
     ask_with(&settings(), experience(), None, f, context, question).await
 }
 
+/// `ask` with an attached bounce file for `get_bounce`.
+pub async fn ask_with_bounce(
+    f: Value,
+    context: &str,
+    question: &str,
+    bounce: Option<&BounceAttachment>,
+) -> Turn {
+    ask_after_with_bounce(
+        &settings(),
+        Prompt::App(experience()),
+        None,
+        f,
+        &[],
+        context,
+        question,
+        bounce,
+    )
+    .await
+}
+
 /// The system prompt a turn runs under: the app's at a level, or a fixed
 /// text, such as main's prompt for an A/B.
 pub enum Prompt {
@@ -1571,6 +1592,19 @@ pub async fn ask_after(
     history: &[ChatMessage],
     context: &str,
     question: &str,
+) -> Turn {
+    ask_after_with_bounce(s, prompt, temperature, f, history, context, question, None).await
+}
+
+pub async fn ask_after_with_bounce(
+    s: &Settings,
+    prompt: Prompt,
+    temperature: Option<f64>,
+    f: Value,
+    history: &[ChatMessage],
+    context: &str,
+    question: &str,
+    bounce: Option<&BounceAttachment>,
 ) -> Turn {
     let turn_started = std::time::Instant::now();
     let ctx = ToolContext {
@@ -1668,7 +1702,8 @@ pub async fn ask_after(
         for call in &completion.tool_calls {
             called.push(call.function.name.clone());
             let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(json!({}));
-            let result: ToolResult = execute(&ctx, &call.function.name, &args).await;
+            let result: ToolResult =
+                execute_with_bounce(&ctx, bounce, &call.function.name, &args).await;
             calls.push(ToolCallRecord::new(
                 call.function.name.clone(), args.clone(), serde_json::to_value(&result).unwrap(),
             ));

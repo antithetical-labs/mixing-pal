@@ -359,17 +359,30 @@ Ordered. Each item says what, why, size, and what it waits on.
     `get_sample`'s 7-band analysis (`src-tauri/src/analysis/spectrum.rs`) once
     item 20 is green. `get_sample` reads raw audio files before warping,
     devices, and faders, and cannot hear MIDI synths, so the model still
-    cannot reliably advise on sub-bass, bass, and kick interaction. Two
-    local-only paths, in order of risk:
-    1. **Bounce and frozen-track analysis.** Analyze a producer-picked bounce
-       (aligned to locators) and Live's frozen track renders so the existing
-       Rust DSP stack can measure post-FX band energy, fundamental Hz, stereo
-       width below 120 Hz, and cross-track kick/bass overlap on every Live
-       edition.
-    2. **Live audio tap spike.** Evaluate a macOS CoreAudio process tap on
+    cannot reliably advise on sub-bass, bass, and kick interaction. Three
+    local-only slices, in order of risk:
+    1. **Bounce spectral analysis (Slice A).** Built 2026-12-14. Extended the
+       local Rust DSP stack with 20–250 Hz `low_peak_hz`, per-section 7-band
+       shares, and per-section `<150 Hz` stereo width. Added a quiet per-set
+       `Bounce` row in the card (native macOS file picker; full path stays in
+       Rust) and `get_bounce` (aligned to Live's tempo and `SECTIONS` locators,
+       or sliced by `section` / `start_bar` / `end_bar`).
+    2. **Frozen-track analysis and kick/bass overlap (Slice B).** Spike on
+       Live 12 how frozen MIDI/audio tracks map to `Samples/Processed/Freeze/`,
+       then add post-FX frozen-track reads and two-track low-end comparison so
+       the model can measure Serum/Vital bass vs. kick overlap without a bounce.
+    3. **Live audio tap spike.** Evaluate a macOS CoreAudio process tap on
        Live's output for zero-bounce listening across all Live editions
        (master bus or soloed track). Keep a passive Max for Live track tap
        secondary because it requires Live Suite or Max for Live.
+
+22. **Reference track library.** Waits on item 21. A separate view where the
+    producer keeps a local library of analyzed reference tracks and pulls one
+    or more into the current session for comparison. All audio stays on disk
+    and only compact local DSP profiles (7-band tonal balance, low-end peak,
+    `<150 Hz` stereo width, loudness/crest per section) enter a turn, so the
+    model can compare the producer's own rendered mix or live audio against
+    their chosen references without guessing from raw mixer knobs.
 
 ## When the waitlist says go
 

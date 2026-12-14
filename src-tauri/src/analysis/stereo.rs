@@ -1,7 +1,7 @@
 //! Stereo correlation and side-to-mid power, over the whole band and below
 //! 150 Hz, where a wide low end is usually a problem.
 
-use super::Stat;
+use super::{Segments, Stat};
 use std::f64::consts::PI;
 
 const LOW_HZ: f64 = 150.0;
@@ -78,6 +78,8 @@ pub struct StereoStats {
     pub side_to_mid_db: Stat,
     pub low_correlation: Stat,
     pub low_side_to_mid_db: Stat,
+    pub segment_low_correlation: Vec<Stat>,
+    pub segment_low_side_to_mid_db: Vec<Stat>,
 }
 
 pub struct Stereo {
@@ -86,12 +88,29 @@ pub struct Stereo {
     /// Two stages for each channel.
     filters: [[LowPass; 2]; 2],
     frames: u64,
+    segments: Segments,
+    segment_low: Vec<Sums>,
+    segment_frames: Vec<u64>,
 }
 
 impl Stereo {
+    #[cfg(test)]
     pub fn new(rate: u32) -> Self {
+        Self::with_segments(rate, Vec::new())
+    }
+
+    pub fn with_segments(rate: u32, segments: Vec<(u64, u64)>) -> Self {
+        let n = segments.len();
         let f = LowPass::new(f64::from(rate));
-        Stereo { whole: Sums::default(), low: Sums::default(), filters: [[f, f], [f, f]], frames: 0 }
+        Stereo {
+            whole: Sums::default(),
+            low: Sums::default(),
+            filters: [[f, f], [f, f]],
+            frames: 0,
+            segments: Segments::new(segments),
+            segment_low: vec![Sums::default(); n],
+            segment_frames: vec![0; n],
+        }
     }
 
     pub fn push(&mut self, chunk: &[f32]) {
@@ -101,6 +120,12 @@ impl Stereo {
             let [[l1, l2], [r1, r2]] = &mut self.filters;
             let (fl, fr) = (l2.step(l1.step(l)), r2.step(r1.step(r)));
             self.low.add(fl, fr);
+            if !self.segment_low.is_empty() {
+                if let Some(i) = self.segments.at(self.frames) {
+                    self.segment_low[i].add(fl, fr);
+                    self.segment_frames[i] += 1;
+                }
+            }
             self.frames += 1;
         }
     }
@@ -108,7 +133,25 @@ impl Stereo {
     pub fn finish(self) -> StereoStats {
         let (correlation, side_to_mid_db) = self.whole.stats(self.frames);
         let (low_correlation, low_side_to_mid_db) = self.low.stats(self.frames);
-        StereoStats { correlation, side_to_mid_db, low_correlation, low_side_to_mid_db }
+        let mut segment_low_correlation = Vec::with_capacity(self.segment_low.len());
+        let mut segment_low_side_to_mid_db = Vec::with_capacity(self.segment_low.len());
+        for (sums, frames) in self.segment_low.iter().zip(&self.segment_frames) {
+            let (corr, s2m) = if *frames == 0 {
+                (Err("silent"), Err("silent"))
+            } else {
+                sums.stats(*frames)
+            };
+            segment_low_correlation.push(corr);
+            segment_low_side_to_mid_db.push(s2m);
+        }
+        StereoStats {
+            correlation,
+            side_to_mid_db,
+            low_correlation,
+            low_side_to_mid_db,
+            segment_low_correlation,
+            segment_low_side_to_mid_db,
+        }
     }
 }
 
@@ -170,5 +213,21 @@ mod tests {
         let s = stereo(&left, &right);
         assert!(s.low_correlation.unwrap() > 0.7, "{:?}", s.low_correlation);
         assert!(s.low_side_to_mid_db.unwrap() < -8.0, "{:?}", s.low_side_to_mid_db);
+    }
+
+    #[test]
+    fn segments_separate_a_mono_low_end_from_a_wide_one() {
+        let mono = sine(44_100, 55.0, 1.0, 0.5);
+        let wide = sine(44_100, 55.0, 1.0, 0.5);
+        let mut left = mono.clone();
+        let mut right = mono;
+        left.extend(&wide);
+        right.extend(wide.iter().map(|v| -v));
+        let n = 44_100u64;
+        let mut st = Stereo::with_segments(44_100, vec![(0, n), (n, 2 * n)]);
+        st.push(&interleave(&left, &right));
+        let s = st.finish();
+        assert!(s.segment_low_correlation[0].unwrap() > 0.99, "{:?}", s.segment_low_correlation);
+        assert!(s.segment_low_correlation[1].unwrap() < -0.95, "{:?}", s.segment_low_correlation);
     }
 }

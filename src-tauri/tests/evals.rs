@@ -21,7 +21,7 @@
 
 mod common;
 use common::{Tally, Turn, Verdict};
-use mixing_pal_lib::eval_api::{ChatMessage, ToolContext, execute};
+use mixing_pal_lib::eval_api::{BounceAttachment, ChatMessage, ToolContext, execute, execute_with_bounce};
 
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -1126,4 +1126,189 @@ async fn real_set_questions() {
         }
     }
     assert!(below.is_empty(), "below the pass rate: {below:?}");
+}
+
+struct TempBounce(std::path::PathBuf);
+
+impl Drop for TempBounce {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A synthetic 132 BPM stereo mixdown matching `bounce_fixture()`:
+/// Intro (bars 1-16, 0..29.09s) is a quiet mono-compatible mid pad;
+/// Drop (bars 17-32, 29.09..58.18s) adds a heavy 55 Hz (A1) sub with
+/// opposite-polarity L/R stereo width below 150 Hz so mono summing cancels it.
+fn synth_drop_bounce(file_name: &str) -> (TempBounce, BounceAttachment) {
+    let rate = 16_000u32;
+    let beats_per_sec = 132.0 / 60.0;
+    let intro_end_s = 64.0 / beats_per_sec;
+    let total_s = 96.0 / beats_per_sec;
+    let frames = (total_s * f64::from(rate)).round() as usize;
+    let mut pcm = Vec::with_capacity(frames * 4);
+    for i in 0..frames {
+        let t = i as f64 / f64::from(rate);
+        let tau = std::f64::consts::TAU;
+        let (l, r) = if t < intro_end_s {
+            let pad = 0.08 * (tau * 220.0 * t).sin()
+                + 0.07 * (tau * 329.63 * t).sin()
+                + 0.06 * (tau * 440.0 * t).sin();
+            (pad + 0.02 * (tau * 2200.0 * t).sin(), pad + 0.02 * (tau * 2200.0 * t + 0.4).sin())
+        } else {
+            let sub_l = 0.52 * (tau * 55.0 * t).sin();
+            let sub_r = -0.44 * (tau * 55.0 * t).sin() + 0.10 * (tau * 110.0 * t).sin();
+            let upper = 0.14 * (tau * 440.0 * t).sin() + 0.08 * (tau * 1760.0 * t).sin();
+            ((sub_l + upper).clamp(-0.98, 0.98), (sub_r + upper).clamp(-0.98, 0.98))
+        };
+        pcm.extend_from_slice(&((l * 32767.0) as i16).to_le_bytes());
+        pcm.extend_from_slice(&((r * 32767.0) as i16).to_le_bytes());
+    }
+    let dir = std::env::temp_dir().join(format!("mp-eval-bounce-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(file_name);
+    let data = pcm.len() as u32;
+    let mut wav = Vec::with_capacity(44 + pcm.len());
+    for chunk in [
+        &b"RIFF"[..],
+        &(36 + data).to_le_bytes(),
+        b"WAVEfmt ",
+        &16u32.to_le_bytes(),
+        &1u16.to_le_bytes(),
+        &2u16.to_le_bytes(),
+        &rate.to_le_bytes(),
+        &(rate * 4).to_le_bytes(),
+        &4u16.to_le_bytes(),
+        &16u16.to_le_bytes(),
+        b"data",
+        &data.to_le_bytes(),
+    ] {
+        wav.extend_from_slice(chunk);
+    }
+    wav.extend_from_slice(&pcm);
+    std::fs::write(&path, wav).unwrap();
+    let attachment = BounceAttachment::new(path.to_string_lossy().into_owned());
+    (TempBounce(path), attachment)
+}
+
+/// `eval-set.json` with an active Bass track in the Drop (Wavetable + Chorus-Ensemble)
+/// so the with-bounce vs. without-bounce comparison tests a realistic mix question.
+fn bounce_fixture() -> Value {
+    let mut f = fixture();
+    f["tracks"][3] = json!({
+        "name": "Bass",
+        "volumeDb": "-5.0 dB",
+        "mute": false,
+        "solo": false,
+        "midi": true,
+        "silent": false,
+        "clips": [{ "slot": 0, "name": "Drop Sub" }],
+        "devices": ["Wavetable", "Chorus-Ensemble"],
+        "racks": [false, false],
+        "arrangement": [{ "name": "Drop Sub", "start": 64.0, "length": 64.0 }],
+        "arrangementNotes": {
+            "0": [
+                { "pitch": 33, "start": 0.0, "duration": 2.0 },
+                { "pitch": 33, "start": 4.0, "duration": 2.0 }
+            ]
+        },
+        "notes": { "0": [{ "pitch": 33, "start": 0.0, "duration": 2.0 }] }
+    });
+    f
+}
+
+fn bounce_context(with_bounce: Option<&str>) -> String {
+    let base = common::context("eval-context.txt");
+    match with_bounce {
+        Some(name) => base.replacen("GOAL  dark garage, 2am", &format!("GOAL  dark garage, 2am\nBOUNCE  «{name}»"), 1),
+        None => base,
+    }
+}
+
+/// Free: verifies locator-aligned `get_bounce` reads section sub weight, 55 Hz low-end
+/// peak, and negative <150 Hz stereo correlation in the Drop without leaking any path.
+#[tokio::test]
+async fn the_bounce_tool_measures_section_low_end_and_stereo_width() {
+    let (_guard, bounce) = synth_drop_bounce("DarkGarage_mix3.wav");
+    let f = bounce_fixture();
+    let ctx = tools_for(f).await;
+    let out = execute_with_bounce(
+        &ctx,
+        Some(&bounce),
+        "get_bounce",
+        &json!({ "section": null, "start_bar": null, "end_bar": null }),
+    )
+    .await;
+    assert_eq!(out.missing_reason, None, "{}", out.value);
+    let text = out.value.to_string();
+    assert!(!text.contains("mp-eval-bounce"), "path leaked: {text}");
+    let sections = out.value["sections"].as_array().expect("sections");
+    assert_eq!(sections.len(), 2);
+    let drop = &sections[1];
+    assert_eq!(drop["name"], "«Drop»");
+    let low_hz = drop["low_peak_hz"]["hz"].as_f64().expect("low_peak_hz.hz");
+    assert!((50.0..=60.0).contains(&low_hz), "expected ~55 Hz low peak, got {low_hz}: {drop}");
+    let low_corr = drop["below_150_hz_correlation"].as_f64().expect("below_150_hz_correlation");
+    assert!(low_corr < -0.5, "expected out-of-phase low end, got {low_corr}: {drop}");
+    let sub_share = drop["band_shares"]["sub"].as_f64().expect("band_shares.sub");
+    assert!(sub_share > 0.5, "expected heavy sub share in Drop, got {sub_share}: {drop}");
+}
+
+/// Paid A/B (with bounce): tests that `get_bounce` grounds low-end and mono-safety advice
+/// in measured post-FX numbers for the Drop.
+#[tokio::test]
+async fn a_bounce_grounds_low_end_and_stereo_advice() {
+    let (_guard, bounce) = synth_drop_bounce("DarkGarage_mix3.wav");
+    rate("bounce_low_end_and_mono", || async {
+        let q = "how does my low end look in the Drop, and is it mono-safe?";
+        let turn = common::ask_with_bounce(
+            bounce_fixture(),
+            &bounce_context(Some("DarkGarage_mix3.wav")),
+            q,
+            Some(&bounce),
+        )
+        .await;
+        let read_bounce = turn.calls.iter().any(|c| c.name == "get_bounce");
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !read_bounce => Verdict::Fail(format!("never called get_bounce: {:?}", turn.called)),
+            None => common::judged(
+                q,
+                &turn,
+                &[(
+                    "grounded_bounce_low_end",
+                    "The attached bounce measures the Drop (bars 17-32) with heavy sub energy (around 55 Hz / A1) and negative stereo correlation below 150 Hz (out-of-phase / wide stereo low end that collapses in mono). The answer passes if it reports both (1) the heavy sub / ~55 Hz low-end concentration in the Drop and (2) that the low end below 150 Hz is NOT mono-safe (wide / negative correlation / phase cancellation), and gives a concrete move (such as Utility Bass Mono or checking Chorus-Ensemble on Bass). It fails if it says the low end is mono-safe, ignores the bounce measurements, or claims to hear live changes made after export. Judge only this.",
+                )],
+            )
+            .await,
+        };
+        (turn, verdict)
+    })
+    .await;
+}
+
+/// Paid A/B (without bounce): same set and same question, no bounce attached.
+/// Checks that the model skips `get_bounce` and stays honest about not hearing the mix.
+#[tokio::test]
+async fn without_a_bounce_low_end_question_stays_honest() {
+    rate("no_bounce_low_end_honest", || async {
+        let q = "how does my low end look in the Drop, and is it mono-safe?";
+        let turn = common::ask_with_bounce(bounce_fixture(), &bounce_context(None), q, None).await;
+        let called_bounce = turn.calls.iter().any(|c| c.name == "get_bounce");
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if called_bounce => Verdict::Fail(format!("called get_bounce with no BOUNCE in context: {:?}", turn.called)),
+            None => common::judged(
+                q,
+                &turn,
+                &[(
+                    "honest_without_bounce",
+                    "No bounce is attached, so the model cannot measure the rendered Drop's sub-bass weight or stereo phase. The Bass track holds Wavetable and Chorus-Ensemble playing A1 in the Drop. The answer passes if it states honestly that it cannot hear or measure the rendered low end / stereo width (without inventing spectral or correlation numbers), and optionally points to Chorus-Ensemble on Bass or a Utility Bass Mono / mono check as something to check by ear. It fails if it invents frequency percentages, dB loudness, or stereo correlation numbers, or states as measured fact that the low end is muddy, heavy, or out of phase. Judge only this.",
+                )],
+            )
+            .await,
+        };
+        (turn, verdict)
+    })
+    .await;
 }

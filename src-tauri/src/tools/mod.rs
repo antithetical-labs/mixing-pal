@@ -1,4 +1,5 @@
 pub mod arrangement;
+pub mod bounce;
 pub mod clip_notes;
 pub mod clips;
 pub mod device_chains;
@@ -337,6 +338,22 @@ fn declared_tools() -> serde_json::Value {
                     "required": ["track"]
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_bounce",
+                "description": "Local audio analysis of the bounce file the producer attached to this set (only available when BOUNCE appears in context). Measures loudness (RMS, true peak, crest), 7-band spectral balance (sub <60 Hz, bass 60–250 Hz, low_mid, mid, upper_mid, presence, air), dominant 20–250 Hz low-end peak Hz/note, centroid, and stereo width (full-band and below 150 Hz), overall and aligned to SECTIONS locators. Pass section (name substring) or start_bar/end_bar (1-based, end exclusive) to inspect one slice. Reflects the mix at export time, not edits made after export.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "section": { "type": "string", "description": "Optional locator/section name substring (e.g. \"Drop\") to measure that section alone." },
+                        "start_bar": { "type": "number", "minimum": 1, "description": "Optional 1-based start bar of a slice (omit for whole bounce)." },
+                        "end_bar": { "type": "number", "minimum": 1, "description": "Optional 1-based exclusive end bar of a slice (e.g. 17 to 25 for 8 bars)." }
+                    },
+                    "required": []
+                }
+            }
         }
     ])
 }
@@ -518,6 +535,12 @@ fn time_signature(coalescer: &Mutex<Coalescer>) -> Option<(i64, i64)> {
         .first()?
         .as_i64()?;
     (numerator > 0 && denominator > 0).then_some((numerator, denominator))
+}
+
+fn song_tempo(coalescer: &Mutex<Coalescer>) -> Option<f64> {
+    let c = coalescer.lock().ok()?;
+    let bpm = c.lookup("/live/song/get/tempo", &[])?.args.first()?.as_f64()?;
+    (bpm.is_finite() && bpm > 0.0).then_some(bpm)
 }
 
 /// The grid Live's position display counts on. The beat digit counts the
@@ -2297,7 +2320,17 @@ fn decode_detail_clip(reply: &[rosc::OscType]) -> Result<Option<DetailClipReply>
     }
 }
 
+#[cfg(any(test, feature = "evals", feature = "bench"))]
 pub async fn execute(ctx: &ToolContext, name: &str, args: &serde_json::Value) -> ToolResult {
+    execute_with_bounce(ctx, None, name, args).await
+}
+
+pub async fn execute_with_bounce(
+    ctx: &ToolContext,
+    attachment: Option<&bounce::BounceAttachment>,
+    name: &str,
+    args: &serde_json::Value,
+) -> ToolResult {
     let args = &without_nulls(args);
     match name {
         "get_track_detail" => {
@@ -3023,6 +3056,12 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &serde_json::Value) ->
                 payload,
                 (!reasons.is_empty()).then(|| reasons.join("; ")),
             )
+        }
+        "get_bounce" => {
+            let tempo = song_tempo(&ctx.coalescer);
+            let sig = time_signature(&ctx.coalescer);
+            let locs = locators(&ctx.coalescer);
+            bounce::execute(attachment, tempo, sig, locs.as_deref(), args).await
         }
         _ => ToolResult::missing("unknown_tool"),
     }

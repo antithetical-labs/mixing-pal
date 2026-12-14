@@ -272,6 +272,7 @@ pub struct Source {
     track: u32,
     pub rate: u32,
     pub channels: usize,
+    pub n_frames: Option<u64>,
     /// Container timestamps per audio frame: 1 unless the container counts
     /// in another time base.
     ts_per_frame: f64,
@@ -338,7 +339,16 @@ impl Source {
         } else {
             0
         };
-        Ok(Source { format, decoder, track: track.id, rate, channels, ts_per_frame, delay })
+        Ok(Source {
+            format,
+            decoder,
+            track: track.id,
+            rate,
+            channels,
+            n_frames: params.n_frames,
+            ts_per_frame,
+            delay,
+        })
     }
 
     /// Sends each region's frames, in the order given, as interleaved

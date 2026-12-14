@@ -536,3 +536,48 @@ describe("terms the producer can tap", () => {
     }));
   });
 });
+
+describe("bounce attachment in composer", () => {
+  it("disables the attach button while choosing, shows the chip once attached, and clears it", async () => {
+    let resolvePick!: (value: { name: string; exists: boolean }) => void;
+    const picked = new Promise<{ name: string; exists: boolean }>((resolve) => { resolvePick = resolve; });
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "load_thread") return { exchanges: [], goal: "dark garage", saved_at: 1, next_bullet: 1, note: [], bounce: null };
+      if (command === "pick_bounce") return picked;
+      return undefined;
+    });
+    render(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+
+    const attach = screen.getByRole("button", { name: "Attach mix export" }) as HTMLButtonElement;
+    fireEvent.click(attach);
+    expect(attach.disabled).toBe(true);
+    expect(attach.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => { resolvePick({ name: "Patience_mix3.wav", exists: true }); });
+    expect(screen.getByRole("button", { name: "Patience_mix3.wav" })).toBeTruthy();
+    const remove = screen.getByRole("button", { name: "Remove mix export" });
+
+    await act(async () => { fireEvent.click(remove); });
+    expect(invoke).toHaveBeenCalledWith("clear_bounce");
+    expect(screen.queryByRole("button", { name: "Patience_mix3.wav" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach mix export" })).toBeTruthy();
+  });
+
+  it("quietly ignores a moved bounce instead of surfacing broken-file UI", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      exchanges: [], goal: "dark garage", saved_at: 1, next_bullet: 1, note: [],
+      bounce: { name: "Patience_mix3.wav", exists: false },
+    });
+    render(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.queryByText(/Patience_mix3\.wav/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach mix export" })).toBeTruthy();
+  });
+});

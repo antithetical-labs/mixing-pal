@@ -219,3 +219,7 @@ run	setup	model	effort	experience	scenario	passes	valid	voids	median_s	p90_s	tur
 2026-12-14-1156-3732316-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	how_do_i_where_in_live	5	5	0	6.3	6.6	5	0.00326
 2026-12-14-1156-3732316-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	key_question_inside_live	4	5	0	6.6	7.2	5	0.00567
 2026-12-14-1156-3732316-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	ALL	9	10	0	6.5	7.2	10	0.00447
+2026-12-14-1606-5065a38-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	bounce_low_end_and_mono	3	3	0	27.0	27.0	3	0.01113
+2026-12-14-1606-5065a38-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	kick_bass_semitone	3	3	0	9.7	9.7	3	0.00797
+2026-12-14-1606-5065a38-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	no_bounce_low_end_honest	3	3	0	21.5	21.5	3	0.00981
+2026-12-14-1606-5065a38-dirty	terra-6.1	openai/gpt-6.1-terra	medium	NewToLive	ALL	9	9	0	20.8	27.0	9	0.00963

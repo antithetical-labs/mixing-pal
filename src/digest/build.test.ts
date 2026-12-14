@@ -318,4 +318,12 @@ describe("the focus line", () => {
     );
     expect(masterOut).toContain("FOCUS  selected device «Limiter» on Master");
   });
+
+  it("includes a fenced BOUNCE line only when a bounce file is attached", () => {
+    const withoutBounce = buildContext(focused, "dark garage");
+    expect(withoutBounce).not.toContain("BOUNCE  ");
+
+    const withBounce = buildContext(focused, "dark garage", [], [], 0, "Track Mix 3.wav");
+    expect(withBounce).toContain("BOUNCE  «Track Mix 3.wav»");
+  });
 });
