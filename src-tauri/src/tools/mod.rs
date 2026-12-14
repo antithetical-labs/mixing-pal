@@ -215,7 +215,7 @@ fn declared_tools() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "get_mixer",
-                "description": "Live mixer state for all tracks or one track, plus always all returns and the master: volume, pan (including split stereo), sends named by return track, output routing, group_track, and return/master device chains. An automation field (\"automated\" or \"overridden\") means the shown value is only its value at the playhead, never the setting. Levels and routing are settings, not loudness.",
+                "description": "Live mixer state for all tracks or one track, plus always all returns and the master: volume, pan (including split stereo), mute, solo, sends named by return track, output routing, group_track, and return/master device chains. An automation field (\"automated\" or \"overridden\") means the shown value is only its value at the playhead, never the setting. Levels and routing are settings, not loudness.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -328,7 +328,7 @@ fn declared_tools() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "get_track_overview",
-                "description": "Reads one regular track's full context in parallel in a single call: mixer state (volume, pan, sends, routing, group), device chain, arrangement placements (with sections), and session clip slots. Use this instead of chaining get_mixer + get_device_chains + get_arrangement + get_clips when inspecting a specific track.",
+                "description": "Reads one regular track's full context in parallel in a single call: mixer state (volume, pan, mute, solo, sends, routing, group), device chain, arrangement placements (with sections), and session clip slots. Use this instead of chaining get_mixer + get_device_chains + get_arrangement + get_clips when inspecting one specific track. For whole-set or multi-track questions (sections, entries across tracks), call get_arrangement, get_device_chains, or get_clips once instead of calling this per track.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -463,6 +463,30 @@ fn track_identity(coalescer: &Mutex<Coalescer>, track: i64) -> Option<serde_json
         .args
         .get(1)
         .cloned()
+}
+
+/// Copies mirrored mute/solo flags onto one track's mixer JSON when present.
+/// Never invents a default when the mirror has not observed a flag yet.
+fn attach_mirror_mute_solo(
+    coalescer: &Mutex<Coalescer>,
+    track: i64,
+    mixer_obj: &mut serde_json::Value,
+) {
+    let Some(obj) = mixer_obj.as_object_mut() else {
+        return;
+    };
+    let Ok(c) = coalescer.lock() else {
+        return;
+    };
+    let key = [json!(track)];
+    for (addr, field) in [("/live/track/get/mute", "mute"), ("/live/track/get/solo", "solo")] {
+        if let Some(flag) = c
+            .lookup(addr, &key)
+            .and_then(|d| d.args.get(1).and_then(|v| v.as_bool()))
+        {
+            obj.insert(field.into(), json!(flag));
+        }
+    }
 }
 
 /// The mirrored track count. `num_tracks` is `KeyArity::None`, so the mirror
@@ -2610,7 +2634,15 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &serde_json::Value) ->
                     "model_output_limited: tracks from {first} on are left out; read each with the track argument"
                 )));
             }
-            ToolResult::live(json!(map), reason)
+            let mut payload = json!(map);
+            if let Some(tracks) = payload["tracks"].as_array_mut() {
+                for tr in tracks {
+                    if let Some(idx) = tr["track"].as_i64() {
+                        attach_mirror_mute_solo(&ctx.coalescer, idx, tr);
+                    }
+                }
+            }
+            ToolResult::live(payload, reason)
         }
         "get_device_params" => {
             let Some(offset) = offset_arg(args, "offset") else { return ToolResult::missing("bad_arguments"); };
@@ -2974,9 +3006,12 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &serde_json::Value) ->
                 reasons.push("clips: session_slots_partial: continue using get_clips with start_slot set to next_slot".into());
             }
 
+            let mut mixer_val = serde_json::to_value(mixer_map.tracks.into_iter().next())
+                .unwrap_or(serde_json::Value::Null);
+            attach_mirror_mute_solo(&ctx.coalescer, track, &mut mixer_val);
             let mut payload = json!({
                 "track": track,
-                "mixer": mixer_map.tracks.into_iter().next(),
+                "mixer": mixer_val,
                 "devices": chains_map.tracks.into_iter().next(),
                 "arrangement": arr_payload["tracks"].as_array().and_then(|a| a.first()).cloned(),
                 "clips": clips_map.tracks.into_iter().next(),
@@ -5287,9 +5322,30 @@ midi_flag_unavailable_for_tracks: 7 (their clips are listed, but whether the tra
         assert_eq!(res.missing_reason, None, "{res:?}");
         assert_eq!(res.value["name"], "«Drum kit»");
         assert_eq!(res.value["mixer"]["volume"], "-3.0 dB");
+        assert!(res.value["mixer"].get("mute").is_none());
         assert_eq!(res.value["devices"]["devices"].as_array().unwrap().len(), 1);
         assert_eq!(res.value["arrangement"]["clips"].as_array().unwrap().len(), 1);
         assert_eq!(res.value["clips"]["midi"], true);
+
+        // When the mirror holds mute/solo for the track, both get_track_overview
+        // and get_mixer surface them without an extra OSC round trip.
+        {
+            let mut c = ctx.coalescer.lock().unwrap();
+            c.observe_delta(Delta {
+                addr: "/live/track/get/mute".into(),
+                args: vec![json!(0), json!(false)],
+            });
+            c.observe_delta(Delta {
+                addr: "/live/track/get/solo".into(),
+                args: vec![json!(0), json!(true)],
+            });
+        }
+        let with_flags = execute(&ctx, "get_track_overview", &json!({ "track": 0 })).await;
+        assert_eq!(with_flags.value["mixer"]["mute"], false);
+        assert_eq!(with_flags.value["mixer"]["solo"], true);
+        let mixer_res = execute(&ctx, "get_mixer", &json!({ "track": 0 })).await;
+        assert_eq!(mixer_res.value["tracks"][0]["mute"], false);
+        assert_eq!(mixer_res.value["tracks"][0]["solo"], true);
     }
 
     #[test]

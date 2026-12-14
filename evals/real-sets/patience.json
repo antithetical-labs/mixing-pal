@@ -79,7 +79,7 @@
       "evidence": [{"tool": "get_arrangement", "args": {"track": 4}, "contains": ["33.1.1", "49.1.1"]}],
       "properties": [
         ["not_muted", "The answer says Mello is not muted. It fails if it agrees that Mello is muted."],
-        ["when_it_plays", "The answer says Mello plays only from bar 33 to bar 49, in one Arrangement clip, so it is silent elsewhere. It fails if it gives other bars for Mello."],
+        ["when_it_plays", "The answer says Mello plays only from bar 33 to bar 49 (or bars 33 to 48 inclusive, 16 bars), in one Arrangement clip, so it is silent elsewhere. Mentioning its two Session View clips is fine. It fails if it gives other bars for Mello."],
         "WARM"
       ]
     },
