@@ -7,16 +7,19 @@ import { PillState } from "./pillState";
  * no way to move the window at all.
  */
 export function Pill({ state, onClick }: { state: PillState; onClick: () => void }) {
+  const label = state === "disconnected" ? "Not connected to Live. Open Mixing Pal" : "Open Mixing Pal";
   return (
     <div className={`pill pill--${state}`}>
-      <div
+      <button
+        type="button"
         className="pill__body"
         data-tauri-drag-region
         onClick={onClick}
+        aria-label={label}
         title={state === "disconnected" ? "Not connected to Live" : "Mixing Pal"}
       >
         <span className="pill__dot" />
-      </div>
+      </button>
     </div>
   );
 }

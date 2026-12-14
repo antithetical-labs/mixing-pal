@@ -49,6 +49,7 @@ export function InstallScreen({
       {askingForLibrary && (
         <input
           className="setup__field"
+          aria-label="Ableton User Library folder"
           value={library}
           placeholder="/Users/you/Music/Ableton/User Library"
           onChange={(e) => setLibrary(e.target.value)}
@@ -57,7 +58,7 @@ export function InstallScreen({
       <button className="setup__primary" onClick={install} disabled={busy || operations.install}>
         {busy ? "Installing…" : askingForLibrary ? "Try again" : "Install the connector"}
       </button>
-      <p className="setup__note" style={{ marginTop: 14 }}>
+      <p className="setup__note">
         It shows up in Live as <b>{folder}</b>.
       </p>
     </>
@@ -103,7 +104,7 @@ export function ControlSurfaceScreen({ folder }: { folder: string }) {
         <span className="setup__waiting-dot" />
         Waiting for Live to connect…
       </div>
-      <p className="setup__note" style={{ marginTop: 14 }}>
+      <p className="setup__note">
         Is {folder} missing from the list? Quit Live and open it again.
       </p>
     </>
@@ -133,14 +134,12 @@ export function ConnectedScreen({
         I can see <b>{trackCount} {trackCount === 1 ? "track" : "tracks"}</b>
         {named.length > 0 && <>: {named.join(", ")}…</>}
       </p>
-      {/* Required copy, not decoration. The product is called Mixing Pal
-          and it cannot hear audio; this is the one screen that says so
-          before the producer forms an expectation it cannot meet. Do not shorten
-          this, and do not move it into fine print. */}
+      {/* Sets clear expectations before chat starts: Mixing Pal reads Live's
+          settings directly, and audio listening is an explicit opt-in toggle. */}
       <p className="setup__body">
-        I read your settings: devices, faders, routing and notes. I can't hear your audio,
-        so I'll never tell you something sounds muddy. I'll tell you what's set to what,
-        and what that usually means.
+        I read your Live set: tracks, devices, volume, routing, and notes. I don't hear
+        your audio by default. Turn on Listen in the top bar anytime you want me to measure
+        what Live is playing.
       </p>
       {/* Picking a level is how the producer moves on; it finishes setup. */}
       <h2 className="setup__question">How do you work in Live?</h2>

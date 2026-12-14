@@ -11,6 +11,8 @@ import { version as appVersion } from "../../package.json";
 import { AccountState } from "../model/account";
 import { AccountPanel } from "./AccountPanel";
 import { EXPERIENCES, ExperienceState } from "../model/experience";
+import { SetState } from "../live/model";
+import { WhatICanSee } from "./WhatICanSee";
 
 interface SettingsView {
   base_url: string;
@@ -29,6 +31,7 @@ export function Advanced({
   account,
   experience,
   updates,
+  state,
   scriptVersion,
   onClose,
   onReport,
@@ -37,6 +40,7 @@ export function Advanced({
   /** App's, so a choice made here also ends the setup step. */
   experience: ExperienceState;
   updates?: Updates;
+  state?: SetState;
   scriptVersion: number | null;
   onClose: () => void;
   onReport?: (target: ReportTarget) => void;
@@ -105,6 +109,13 @@ export function Advanced({
     }
   }
 
+  const updateNeedsAttention = Boolean(
+    updates &&
+      (updates.view.phase === "available" ||
+        updates.view.phase === "downloading" ||
+        updates.view.phase === "ready"),
+  );
+
   return (
     <div className="advanced">
       <div className="advanced__titlebar">
@@ -112,109 +123,125 @@ export function Advanced({
       </div>
 
       <div className="advanced__body" data-tauri-drag-region="false">
-      {updates && <UpdatePanel updates={updates} />}
+      {updateNeedsAttention && updates && <UpdatePanel updates={updates} />}
       {view === null ? (
         <div className={loadError === null ? "advanced__note" : "advanced__error"} role="status">
           {loadError === null ? "Reading your settings…" : `Couldn't read your settings.\n${loadError}`}
         </div>
       ) : <>
+      <section className="advanced__section">
+        <h3 className="advanced__heading">Answers</h3>
+        <div className="advanced__choices" role="radiogroup" aria-label="How you work in Live">
+          {EXPERIENCES.map((option) => (
+            <label key={option.value} className="advanced__choice">
+              <input
+                type="radio"
+                name="experience"
+                // Before the producer chooses, answers use the default level.
+                checked={(experience.experience ?? "new_to_live") === option.value}
+                disabled={operations.install}
+                onChange={() => void experience.choose(option.value)}
+              />
+              <span>
+                {option.label}
+                <span className="advanced__choice-hint">{option.hint}</span>
+              </span>
+            </label>
+          ))}
+          {experience.error !== null && (
+            <div className="advanced__error" role="alert">
+              {experience.error}
+            </div>
+          )}
+        </div>
+      </section>
+
       <AccountPanel account={account} />
 
-      <h3 className="advanced__heading">Answers</h3>
-      <div className="advanced__choices" role="radiogroup" aria-label="How you work in Live">
-        {EXPERIENCES.map((option) => (
-          <label key={option.value} className="advanced__choice">
+      {updates && !updateNeedsAttention && <UpdatePanel updates={updates} />}
+
+      {account.view?.access === "development" && (
+        <section className="advanced__section">
+          <h3 className="advanced__heading">Model settings</h3>
+
+          <label className="advanced__field">
+            <span className="advanced__label">Base URL</span>
             <input
-              type="radio"
-              name="experience"
-              // Before the producer chooses, answers use the default level.
-              checked={(experience.experience ?? "new_to_live") === option.value}
-              disabled={operations.install}
-              onChange={() => void experience.choose(option.value)}
+              className="advanced__input"
+              value={view.base_url}
+              onChange={(e) => setView({ ...view, base_url: e.target.value })}
             />
-            <span>
-              {option.label}
-              <span className="advanced__choice-hint">{option.hint}</span>
-            </span>
           </label>
-        ))}
-        {experience.error !== null && (
-          <div className="advanced__error" role="alert">
-            {experience.error}
-          </div>
-        )}
-      </div>
-      {account.view?.access === "development" && <>
-      <h3 className="advanced__heading">Model settings</h3>
 
-      <label className="advanced__field">
-        <span className="advanced__label">Base URL</span>
-        <input
-          className="advanced__input"
-          value={view.base_url}
-          onChange={(e) => setView({ ...view, base_url: e.target.value })}
-        />
-      </label>
+          <label className="advanced__field">
+            <span className="advanced__label">Model</span>
+            <input
+              className="advanced__input"
+              placeholder="minimax/minimax-m3"
+              value={view.model}
+              onChange={(e) => setView({ ...view, model: e.target.value })}
+            />
+          </label>
 
-      <label className="advanced__field">
-        <span className="advanced__label">Model</span>
-        <input
-          className="advanced__input"
-          placeholder="minimax/minimax-m3"
-          value={view.model}
-          onChange={(e) => setView({ ...view, model: e.target.value })}
-        />
-      </label>
+          <label className="advanced__field">
+            <span className="advanced__label">API key</span>
+            <input
+              className="advanced__input"
+              type="password"
+              placeholder={view.has_key ? "stored, leave blank to keep" : "required"}
+              autoComplete="off"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </label>
 
-      <label className="advanced__field">
-        <span className="advanced__label">API key</span>
-        <input
-          className="advanced__input"
-          type="password"
-          placeholder={view.has_key ? "stored, leave blank to keep" : "required"}
-          autoComplete="off"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-        />
-      </label>
+          <button className="advanced__button" onClick={save} disabled={saving || operations.install}>
+            {saving ? "Checking the model…" : "Save"}
+          </button>
+          {savedNote !== null && error === null && (
+            <span className="advanced__saved" aria-live="polite">
+              {savedNote}
+            </span>
+          )}
 
-      <button className="advanced__button" onClick={save} disabled={saving || operations.install}>
-        {saving ? "Checking the model…" : "Save"}
-      </button>
-      {savedNote !== null && error === null && (
-        <span className="advanced__saved" aria-live="polite">
-          {savedNote}
-        </span>
+          {error !== null && (
+            <div className="advanced__error" role="alert">
+              {error}
+            </div>
+          )}
+        </section>
       )}
 
-      {error !== null && (
-        <div className="advanced__error" role="alert">
-          {error}
-        </div>
-      )}
-      </>}
+      <section className="advanced__section">
+        <h3 className="advanced__heading">Live connector</h3>
 
-      <h3 className="advanced__heading">Live connector</h3>
-
-      <div className="advanced__field">
-        <div className="advanced__value">
-          {connector === null
-            ? "—"
-            : connector.installed
-              ? `${connector.folder}, v${scriptVersion ?? "not reporting"}`
-              : `${connector.folder}, not installed`}
-          {" · this app expects v"}
-          {wireVersion.version}
-        </div>
-        <button className="advanced__button" onClick={reinstall} disabled={reinstalling || operations.install}>
-          {reinstalling ? "Reinstalling…" : "Reinstall"}
-        </button>
-        {connectorNote !== null && (
-          <div className="advanced__hint" aria-live="polite">
-            {connectorNote}
+        <div className="advanced__field">
+          <div className="advanced__value">
+            {connector === null
+              ? "—"
+              : connector.installed
+                ? `${connector.folder}, v${scriptVersion ?? "not reporting"}`
+                : `${connector.folder}, not installed`}
+            {" · this app expects v"}
+            {wireVersion.version}
           </div>
-        )}
-      </div>
+          <button className="advanced__button" onClick={reinstall} disabled={reinstalling || operations.install}>
+            {reinstalling ? "Reinstalling…" : "Reinstall"}
+          </button>
+          {connectorNote !== null && (
+            <div className="advanced__hint" aria-live="polite">
+              {connectorNote}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {state && (
+        <section className="advanced__section">
+          <h3 className="advanced__heading">Diagnostics</h3>
+          <WhatICanSee state={state} />
+        </section>
+      )}
 
       </>}
       {onReport && <section className="report-support" aria-label="Support">

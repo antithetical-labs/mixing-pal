@@ -172,8 +172,8 @@ export function Connection({
             <span className="banner__dot" />
             Port in use
           </div>
-          Something else is already using port {banner.port} — usually a leftover
-          script, or a second copy of Mixing Pal. Close it and open Mixing Pal again.
+          Something else is already using port {banner.port}, usually a leftover
+          script or a second copy of Mixing Pal. Close it and open Mixing Pal again.
           <div className="banner__detail">{banner.error}</div>
         </div>
       );
@@ -215,8 +215,8 @@ export function Connection({
             <span className="banner__dot" />
             Connector out of date
           </div>
-          Live is sending data, but the connector isn't reporting its version —
-          usually a sign it's out of date, and some readings (faders, pan, dB) may
+          Live is sending data, but the connector isn't reporting its version.
+          That usually means it's out of date, and some readings (volume, pan, dB) may
           be missing. Reinstall it and restart Live.
           <button className="banner__action" onClick={() => onShowSetup("install")}>
             Reinstall the connector →

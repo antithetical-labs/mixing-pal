@@ -9,6 +9,7 @@
  * lives only in git history. Change a value here with intent, and say why.
  */
 :root {
+  color-scheme: dark;
   --surface: #0d070b;
   --surface-raised: #191116;
   --surface-sunken: #080508;
@@ -41,8 +42,13 @@
   --brand-core: #83f700;
   --accent: #83f700;
   --accent-hover: #67d000;
+  --accent-border: rgba(131, 247, 0, 0.35);
+  --accent-glow: rgba(131, 247, 0, 0.16);
   --ok: #83f700;
+  --ok-glow: rgba(131, 247, 0, 0.38);
   --error: #ff2f3a;
+  --error-bg: rgba(255, 47, 58, 0.1);
+  --error-border: rgba(255, 47, 58, 0.32);
 
   /* Banner label tints: a muted, desaturated form of the status colour, so
      the label reads as a category rather than competing with the sentence

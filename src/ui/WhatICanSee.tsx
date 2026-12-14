@@ -63,9 +63,9 @@ export function WhatICanSee({ state }: { state: SetState }) {
             <tr>
               <th>#</th>
               <th>name</th>
-              {/* The formatted dB string straight from Live's own fader
+              {/* The formatted dB string straight from Live's own volume
                   readout, carried by mixer_data. */}
-              <th>fader</th>
+              <th>volume</th>
               <th>m</th>
               <th>s</th>
             </tr>
