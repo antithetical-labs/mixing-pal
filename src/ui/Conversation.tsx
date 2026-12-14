@@ -258,6 +258,7 @@ export function Conversation({
   goalRef.current = goal;
   const [goalDraft, setGoalDraft] = useState("");
   const [bounce, setBounce] = useState<BounceView | null>(null);
+  const [pickingBounce, setPickingBounce] = useState(false);
   // Reads this turn, for the log and the waiting line. Reset when a turn starts.
   const [reads, setReads] = useState<Read[]>([]);
   const [busy, setBusy] = useState(false);
@@ -422,7 +423,8 @@ export function Conversation({
   }
 
   async function handlePickBounce() {
-    if (operations.install || busy) return;
+    if (operations.install || busy || pickingBounce) return;
+    setPickingBounce(true);
     try {
       const picked = await pickBounce();
       if (picked === null) return;
@@ -431,6 +433,8 @@ export function Conversation({
       persist(keyRef.current, threadRef.current, noteRef.current);
     } catch (e) {
       setSaveError(typeof e === "string" ? e : `Could not attach bounce: ${String(e)}`);
+    } finally {
+      setPickingBounce(false);
     }
   }
 
@@ -613,6 +617,8 @@ export function Conversation({
         note={note}
         onNoteChange={changeNote}
         bounce={bounce}
+        pickingBounce={pickingBounce}
+        bounceDisabled={busy || operations.install}
         onPickBounce={() => void handlePickBounce()}
         onClearBounce={() => void handleClearBounce()}
       />
