@@ -19,6 +19,7 @@ import { Read, readingLog } from "./readingLog";
 import { waitingLabel } from "./waitingLabel";
 import { Exchange, begin, complete, fail } from "./thread";
 import { BounceView, clearBounce, loadThread, pickBounce, saveThread } from "../model/threads";
+import { LiveAudioStatus } from "../model/liveAudio";
 import { SWITCH_HOLD_MS, ThreadKey, carryNote, classify, historyFrom, keyFor, recapLine } from "./threadStore";
 import { Note, emptyNote, mergeNote, noteDelta } from "../notes/note";
 import { moveLabel } from "../notes/move";
@@ -250,10 +251,12 @@ export function Conversation({
   onReport,
   account,
   connected,
+  liveAudio = null,
   onOpenSettings,
 }: {
   connected: boolean;
   state: SetState;
+  liveAudio?: LiveAudioStatus | null;
   onTurnRunningChange: (running: boolean) => void;
   onAnswer: () => void;
   onReport?: (target: ReportTarget) => void;
@@ -518,7 +521,7 @@ export function Conversation({
       ...history.slice(-MAX_HISTORY_MESSAGES),
       {
         role: "user",
-        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null)}\n\n---\n\n${asked}`,
+        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null, liveAudio)}\n\n---\n\n${asked}`,
       },
     ];
     setHistory((h) => [

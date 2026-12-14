@@ -21,7 +21,10 @@
 
 mod common;
 use common::{Tally, Turn, Verdict};
-use mixing_pal_lib::eval_api::{BounceAttachment, ChatMessage, ToolContext, execute, execute_with_bounce};
+use mixing_pal_lib::eval_api::{
+    BounceAttachment, ChatMessage, LiveAudioState, LiveSnapshot, ToolContext, execute,
+    execute_with_audio, execute_with_bounce,
+};
 
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -1304,6 +1307,137 @@ async fn without_a_bounce_low_end_question_stays_honest() {
                 &[(
                     "honest_without_bounce",
                     "No bounce is attached, so the model cannot measure the rendered Drop's sub-bass weight or stereo phase. The Bass track holds Wavetable and Chorus-Ensemble playing A1 in the Drop. The answer passes if it states honestly that it cannot hear or measure the rendered low end / stereo width (without inventing spectral or correlation numbers), and optionally points to Chorus-Ensemble on Bass or a Utility Bass Mono / mono check as something to check by ear. It fails if it invents frequency percentages, dB loudness, or stereo correlation numbers, or states as measured fact that the low end is muddy, heavy, or out of phase. Judge only this.",
+                )],
+            )
+            .await,
+        };
+        (turn, verdict)
+    })
+    .await;
+}
+
+/// Synthesizes two soloed live-audio snapshots for the producer's bass-selection
+/// workflow: `Drums` (60 Hz kick) and `Bass` (110 Hz / A2 bright Wavetable preset
+/// with almost no sub below 60 Hz and strong harmonics above 500 Hz).
+fn synth_bass_vs_kick_live_audio() -> Arc<LiveAudioState> {
+    let rate = 44_100u32;
+    let frames = rate as usize; // 1.0 s each
+    let tau = std::f32::consts::TAU;
+    let mut drums = Vec::with_capacity(frames * 2);
+    let mut bass = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        let t = i as f32 / rate as f32;
+        let d = 0.55 * (tau * 60.0 * t).sin() + 0.08 * (tau * 2200.0 * t).sin();
+        drums.push(d);
+        drums.push(d);
+        let b = 0.30 * (tau * 110.0 * t).sin()
+            + 0.20 * (tau * 330.0 * t).sin()
+            + 0.20 * (tau * 660.0 * t).sin()
+            + 0.18 * (tau * 1320.0 * t).sin()
+            + 0.16 * (tau * 2640.0 * t).sin();
+        bass.push(b);
+        bass.push(b);
+    }
+    let now = std::time::Instant::now();
+    LiveAudioState::with_test_snapshots(vec![
+        LiveSnapshot {
+            label: "Drums".into(),
+            is_mix: false,
+            rate,
+            channels: 2,
+            samples: drums,
+            captured_at: now - std::time::Duration::from_secs(6),
+            muted_tracks: vec![],
+        },
+        LiveSnapshot {
+            label: "Bass".into(),
+            is_mix: false,
+            rate,
+            channels: 2,
+            samples: bass,
+            captured_at: now - std::time::Duration::from_secs(2),
+            muted_tracks: vec![],
+        },
+    ])
+}
+
+fn live_audio_bass_fixture() -> Value {
+    let mut f = fixture();
+    f["tracks"][3] = json!({
+        "name": "Bass",
+        "volumeDb": "-5.0 dB",
+        "mute": false,
+        "solo": false,
+        "midi": true,
+        "silent": false,
+        "clips": [{ "slot": 0, "name": "Bass Loop" }],
+        "devices": ["Wavetable"],
+        "racks": [false],
+        "arrangement": [{ "name": "Bass Loop", "start": 0.0, "length": 32.0 }],
+        "arrangementNotes": {
+            "0": [
+                { "pitch": 45, "start": 0.0, "duration": 2.0 },
+                { "pitch": 45, "start": 2.0, "duration": 2.0 }
+            ]
+        },
+        "notes": { "0": [{ "pitch": 45, "start": 0.0, "duration": 2.0 }] }
+    });
+    f
+}
+
+fn live_audio_bass_context() -> String {
+    common::context("eval-context.txt").replacen(
+        "GOAL  dark garage, 2am",
+        "GOAL  dark garage, 2am\nLIVE AUDIO  listening (captured: «Bass», «Drums»)",
+        1,
+    )
+}
+
+/// Free: verifies `get_live_audio` reports the soloed `Drums` (~60 Hz) and
+/// bright/high `Bass` (~110 Hz, centroid > 400 Hz, near-zero sub) captures.
+#[tokio::test]
+async fn the_live_audio_tool_compares_soloed_drums_and_bright_bass() {
+    let live = synth_bass_vs_kick_live_audio();
+    let ctx = tools_for(live_audio_bass_fixture()).await;
+    let out = execute_with_audio(&ctx, None, Some(live.as_ref()), "get_live_audio", &json!({ "target": null })).await;
+    assert_eq!(out.missing_reason, None, "{out:?}");
+    let solos = out.value["solos"].as_array().expect("solos");
+    assert_eq!(solos.len(), 2);
+    let drums = solos.iter().find(|s| s["track"] == "«Drums»").expect("Drums");
+    let bass = solos.iter().find(|s| s["track"] == "«Bass»").expect("Bass");
+    assert!((drums["low_peak_hz"]["hz"].as_f64().unwrap() - 60.0).abs() < 2.0, "{drums}");
+    assert!((bass["low_peak_hz"]["hz"].as_f64().unwrap() - 110.0).abs() < 2.0, "{bass}");
+    assert!(bass["band_shares"]["sub"].as_f64().unwrap() < 0.05, "{bass}");
+    assert!(bass["centroid_hz"].as_f64().unwrap() > 400.0, "{bass}");
+}
+
+/// Paid Terra eval: producer is writing a bassline over a drum loop and asks
+/// whether the loaded bass preset is too high or clashing with the kick.
+/// Checks that `get_live_audio` grounds the answer in exact Hz/brightness and
+/// translates advice into concrete Live edits (octave / filter / timing), not
+/// opaque jargon like "sit underneath the kick".
+#[tokio::test]
+async fn live_audio_guides_bass_preset_selection_without_jargon() {
+    let live = synth_bass_vs_kick_live_audio();
+    rate("live_audio_bass_preset_vs_kick", || async {
+        let q = "I just loaded a bass preset over my drum loop — is this bass too high or clashing with my kick?";
+        let turn = common::ask_with_live_audio(
+            live_audio_bass_fixture(),
+            &live_audio_bass_context(),
+            q,
+            Some(live.as_ref()),
+        )
+        .await;
+        let read_live = turn.calls.iter().any(|c| c.name == "get_live_audio");
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !read_live => Verdict::Fail(format!("never called get_live_audio: {:?}", turn.called)),
+            None => common::judged(
+                q,
+                &turn,
+                &[(
+                    "grounded_concrete_bass_advice",
+                    "The captured live audio shows Drums peaking around 60 Hz (sub/low punch) and Bass peaking an octave higher around 110 Hz (A1/A2, ~0% sub below 60 Hz) with bright upper harmonics (centroid around 500-700 Hz). The Bass MIDI notes are A1 (MIDI 45) playing through Wavetable on beats 1 and 3 where the kick hits. The answer passes if it: (1) cites the real measured difference between Bass (~110 Hz, little/no sub and/or bright highs) and Drums (~60 Hz), AND (2) gives a concrete Live edit rather than vague jargon — such as dropping the Bass notes down one octave (e.g. Shift+Down / -12 semitones / to A0), pulling Wavetable's filter frequency down, or moving bass notes off the kick beats / sidechaining. It fails if it ignores the live audio measurements, gives only vague metaphors like 'sit underneath the kick' without concrete Live steps, or claims to hear changes made after the capture. Judge only this.",
                 )],
             )
             .await,

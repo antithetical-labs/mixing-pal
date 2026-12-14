@@ -5,6 +5,7 @@ pub mod clips;
 pub mod device_chains;
 pub mod device_params;
 pub mod fence;
+pub mod live_audio;
 pub mod mixer;
 pub mod path;
 pub mod rack_contents;
@@ -350,6 +351,20 @@ fn declared_tools() -> serde_json::Value {
                         "section": { "type": "string", "description": "Optional locator/section name substring (e.g. \"Drop\") to measure that section alone." },
                         "start_bar": { "type": "number", "minimum": 1, "description": "Optional 1-based start bar of a slice (omit for whole bounce)." },
                         "end_bar": { "type": "number", "minimum": 1, "description": "Optional 1-based exclusive end bar of a slice (e.g. 17 to 25 for 8 bars)." }
+                    },
+                    "required": []
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_live_audio",
+                "description": "Local audio analysis of recent Ableton Live playback captured passively while Live Listening is on (only available when LIVE AUDIO appears in context). Returns loudness, 7-band spectrum, 20–250 Hz low_peak_hz/note, pitch, centroid_hz (brightness), and stereo width (full and below 150 Hz) for the latest mix playback and up to 3 recent soloed tracks (e.g. Bass, Drums). Pass optional target (\"mix\" or a track name substring) or omit/null for all captured takes. Reflects what played at capture time, not edits made after.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "target": { "type": "string", "description": "Optional \"mix\" or soloed track name substring (e.g. \"Bass\") to inspect only that capture." }
                     },
                     "required": []
                 }
@@ -2322,12 +2337,23 @@ fn decode_detail_clip(reply: &[rosc::OscType]) -> Result<Option<DetailClipReply>
 
 #[cfg(any(test, feature = "evals", feature = "bench"))]
 pub async fn execute(ctx: &ToolContext, name: &str, args: &serde_json::Value) -> ToolResult {
-    execute_with_bounce(ctx, None, name, args).await
+    execute_with_audio(ctx, None, None, name, args).await
 }
 
+#[cfg(feature = "evals")]
 pub async fn execute_with_bounce(
     ctx: &ToolContext,
     attachment: Option<&bounce::BounceAttachment>,
+    name: &str,
+    args: &serde_json::Value,
+) -> ToolResult {
+    execute_with_audio(ctx, attachment, None, name, args).await
+}
+
+pub async fn execute_with_audio(
+    ctx: &ToolContext,
+    attachment: Option<&bounce::BounceAttachment>,
+    live_audio: Option<&crate::audio_tap::LiveAudioState>,
     name: &str,
     args: &serde_json::Value,
 ) -> ToolResult {
@@ -3063,6 +3089,7 @@ pub async fn execute_with_bounce(
             let locs = locators(&ctx.coalescer);
             bounce::execute(attachment, tempo, sig, locs.as_deref(), args).await
         }
+        "get_live_audio" => live_audio::execute(live_audio, args).await,
         _ => ToolResult::missing("unknown_tool"),
     }
 }

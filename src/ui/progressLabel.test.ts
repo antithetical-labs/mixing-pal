@@ -78,6 +78,8 @@ describe("progressLabel", () => {
     expect(progressLabel("get_device_chains", {}, STATE)).toBe("listing the devices…");
     expect(progressLabel("get_bounce", {}, STATE)).toBe("measuring the bounce…");
     expect(readLabel("get_bounce", null, true)).toBe("measured the bounce");
+    expect(progressLabel("get_live_audio", {}, STATE)).toBe("measuring live audio…");
+    expect(readLabel("get_live_audio", null, true)).toBe("measured live audio");
   });
 
   it("names the track a timeline map is about", () => {

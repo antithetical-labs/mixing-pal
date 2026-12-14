@@ -1,4 +1,5 @@
 mod analysis;
+mod audio_tap;
 mod updates;
 mod bulk;
 mod connector;
@@ -55,9 +56,11 @@ pub mod eval_api {
     pub use crate::osc::query::LiveQuery;
     pub use crate::osc::requests::RequestTable;
     pub use crate::osc::socket::OscSocket;
+    pub use crate::audio_tap::buffer::LiveSnapshot;
+    pub use crate::audio_tap::LiveAudioState;
     pub use crate::settings::{Experience, Settings};
     pub use crate::tools::bounce::BounceAttachment;
-    pub use crate::tools::{execute, execute_with_bounce, ToolContext, ToolResult};
+    pub use crate::tools::{execute, execute_with_audio, execute_with_bounce, ToolContext, ToolResult};
 }
 
 use bulk::{decode_mixer_data, decode_track_data, MIXER_ADDRS, TRACK_DATA_ADDRS};
@@ -599,6 +602,7 @@ async fn execute_tool(
     context: Option<serde_json::Value>,
     ctx: tauri::State<'_, ToolContext>,
     bounce_state: tauri::State<'_, Arc<BounceState>>,
+    live_audio: tauri::State<'_, Arc<audio_tap::LiveAudioState>>,
     model_state: tauri::State<'_, Arc<ModelState>>,
     trace_state: tauri::State<'_, Arc<Mutex<Trace>>>,
 ) -> Result<ToolResult, String> {
@@ -606,8 +610,9 @@ async fn execute_tool(
     // across the await.
     let ctx = ctx.inner().clone();
     let attachment = bounce_state.current();
+    let live_audio = live_audio.inner().clone();
     let start = Instant::now();
-    let result = tools::execute_with_bounce(&ctx, attachment.as_ref(), &name, &args).await;
+    let result = tools::execute_with_audio(&ctx, attachment.as_ref(), Some(live_audio.as_ref()), &name, &args).await;
     let duration_ms = start.elapsed().as_millis() as u64;
 
     // Locks taken only after the await above, one at a time, each released
@@ -696,7 +701,11 @@ fn load_thread(
     set_path: Option<String>,
     state: tauri::State<'_, Arc<ModelState>>,
     bounce_state: tauri::State<'_, Arc<BounceState>>,
+    live_audio: tauri::State<'_, Arc<audio_tap::LiveAudioState>>,
 ) -> Result<Option<LoadedThread>, String> {
+    // Drop captured live audio when switching to another set so audio from
+    // the previous project never leaks into the new one.
+    live_audio.clear_captures();
     let loaded = threads::load(
         &state.config_dir.join(threads::THREADS_DIR),
         &set_id,
@@ -817,6 +826,37 @@ async fn pick_bounce(
 #[tauri::command]
 fn clear_bounce(bounce_state: tauri::State<'_, Arc<BounceState>>) {
     bounce_state.set(None);
+}
+
+#[tauri::command]
+fn get_live_audio_status(
+    live_audio: tauri::State<'_, Arc<audio_tap::LiveAudioState>>,
+) -> audio_tap::LiveAudioStatus {
+    live_audio.status()
+}
+
+#[tauri::command]
+fn set_live_audio_enabled(
+    enabled: bool,
+    live_audio: tauri::State<'_, Arc<audio_tap::LiveAudioState>>,
+) -> audio_tap::LiveAudioStatus {
+    live_audio.set_enabled(enabled)
+}
+
+#[tauri::command]
+fn open_audio_capture_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")
+            .spawn()
+            .map_err(|e| format!("Could not open System Settings: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Live listening is only supported on macOS 14.2 or later.".into())
+    }
 }
 
 #[tauri::command]
@@ -1212,6 +1252,9 @@ pub fn run() {
             save_thread,
             pick_bounce,
             clear_bounce,
+            get_live_audio_status,
+            set_live_audio_enabled,
+            open_audio_capture_settings,
             model_complete,
             account_status,
             account_send_code,
@@ -1267,6 +1310,9 @@ pub fn run() {
                 query: live_query.clone(),
             });
             app.manage(Arc::new(BounceState::new()));
+            let live_audio = Arc::new(audio_tap::LiveAudioState::new());
+            app.manage(live_audio.clone());
+            audio_tap::spawn_drainer(live_audio, coalescer.clone());
 
             // Managed before the bind attempt for the same reason: a failed
             // socket must not take tracing down with it, and the trace pane

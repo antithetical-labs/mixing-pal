@@ -80,6 +80,50 @@ pub fn analyse(path: &Path, regions: &[(u64, u64)], segments: Option<&[(u64, u64
         missing_frames: regions.iter().map(|(a, b)| b.saturating_sub(*a)).sum::<u64>().saturating_sub(frames),
     })
 }
+
+/// Runs the same DSP stack directly on interleaved `f32` PCM samples already
+/// in memory (used by live CoreAudio captures without writing to disk).
+pub fn analyse_pcm(
+    rate: u32,
+    channels: usize,
+    samples: &[f32],
+    segments: Option<&[(u64, u64)]>,
+) -> Option<Stats> {
+    if rate == 0 || channels == 0 || samples.len() < channels {
+        return None;
+    }
+    let frames = (samples.len() / channels) as u64;
+    let aligned = &samples[..(frames as usize) * channels];
+    let segments = segments.unwrap_or(&[]).to_vec();
+    let mut levels = levels::Levels::new(rate, channels, segments.clone());
+    let mut spectrum = spectrum::Spectrum::new(rate, channels, segments.clone());
+    let mut stereo = (channels == 2).then(|| stereo::Stereo::with_segments(rate, segments));
+    let mut pitch = pitch::PitchTracker::new(rate);
+
+    let chunk_samples = 4096 * channels;
+    for chunk in aligned.chunks(chunk_samples) {
+        levels.push(chunk);
+        spectrum.push(chunk);
+        if let Some(s) = stereo.as_mut() {
+            s.push(chunk);
+        }
+        pitch.push(chunk, channels);
+    }
+
+    let seconds = frames as f64 / f64::from(rate);
+    let spectrum = spectrum.finish();
+    Some(Stats {
+        rate,
+        channels,
+        seconds,
+        levels: levels.finish(spectrum.onsets == 1),
+        onsets_per_second: Ok(spectrum.onsets as f64 / seconds),
+        spectrum,
+        stereo: stereo.map(stereo::Stereo::finish).ok_or("mono_file"),
+        pitch: pitch.finish(),
+        missing_frames: 0,
+    })
+}
 #[cfg(test)]
 pub(crate) mod signals;
 

@@ -89,6 +89,121 @@
   color: var(--error-label);
 }
 
+/* Optional Live Listening toggle in the top header bar (macOS 14.2+). Uses
+   the same quiet pill grammar as Notes so it never competes with the Live dot
+   or spends the two-per-view accent budget. */
+.card__listen {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 24px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  padding: var(--space-0-5) var(--space-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.card__listen:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.card__listen:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.card__listen:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.card__listen--on {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.card__listen--hearing {
+  color: var(--text);
+}
+
+.card__listen--warn {
+  background: var(--surface-raised);
+  border-color: color-mix(in srgb, var(--warn-label) 55%, var(--border));
+  color: var(--warn-label);
+}
+
+.card__listen--warn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--warn-label) 80%, var(--border));
+  color: var(--warn-label);
+}
+
+.card__listen-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+}
+
+.card__listen--hearing .card__listen-icon {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+.card__listen + .card__chevron {
+  margin-left: 0;
+}
+
+.card__audio-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--warn-label);
+}
+
+.card__audio-warn-action {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card__listen {
+    transition: none;
+  }
+
+  .card__listen:active:not(:disabled) {
+    transform: none;
+  }
+
+  .card__listen--hearing .card__listen-icon {
+    animation: none;
+  }
+}
+
 /* The set's row: the goal on the left, the notes chip on the right. The
    goal reads as a field the producer owns, not as the window's title: a label, their
    words, and a pencil that says it is editable. Their words stay dim because
@@ -265,6 +380,8 @@
 .card__input:focus-visible,
 .card__goal:focus-visible,
 .card__goal-input:focus-visible,
+.card__listen:focus-visible,
+.card__audio-warn-action:focus-visible,
 .card__attach:focus-visible,
 .card__bounce-file:focus-visible,
 .card__bounce-clear:focus-visible,

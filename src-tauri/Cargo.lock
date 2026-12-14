@@ -2297,6 +2297,7 @@ name = "mixing-pal"
 version = "0.2.16"
 dependencies = [
  "base64 0.22.1",
+ "cc",
  "criterion",
  "flate2",
  "minisign",

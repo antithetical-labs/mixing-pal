@@ -361,20 +361,23 @@ Ordered. Each item says what, why, size, and what it waits on.
     devices, and faders, and cannot hear MIDI synths, so the model still
     cannot reliably advise on sub-bass, bass, and kick interaction. Three
     local-only slices, in order of risk:
-    1. **Bounce spectral analysis (Slice A).** Built 2026-12-14. Extended the
-       local Rust DSP stack with 20–250 Hz `low_peak_hz`, per-section 7-band
-       shares, and per-section `<150 Hz` stereo width. Added a quiet per-set
-       `Bounce` row in the card (native macOS file picker; full path stays in
+    1. **Bounce spectral analysis (Slice A).** Done 2026-12-14 (#97). Extended
+       the local Rust DSP stack with 20–250 Hz `low_peak_hz`, per-section
+       7-band shares, and per-section `<150 Hz` stereo width. Added a quiet
+       composer attach control (native macOS file picker; full path stays in
        Rust) and `get_bounce` (aligned to Live's tempo and `SECTIONS` locators,
        or sliced by `section` / `start_bar` / `end_bar`).
-    2. **Frozen-track analysis and kick/bass overlap (Slice B).** Spike on
-       Live 12 how frozen MIDI/audio tracks map to `Samples/Processed/Freeze/`,
-       then add post-FX frozen-track reads and two-track low-end comparison so
-       the model can measure Serum/Vital bass vs. kick overlap without a bounce.
-    3. **Live audio tap spike.** Evaluate a macOS CoreAudio process tap on
-       Live's output for zero-bounce listening across all Live editions
-       (master bus or soloed track). Keep a passive Max for Live track tap
-       secondary because it requires Live Suite or Max for Live.
+    2. **Live audio tap (Slice B — prioritized ahead of frozen tracks).** Built
+       2026-12-14. Passive macOS 14.2+ CoreAudio Process Tap (`CATapUnmuted`,
+       `com.ableton.live` only, `NSAudioCaptureUsageDescription`) feeding a
+       lock-free ring buffer and solo-aware in-memory store (`mix` + up to 3
+       recent soloed tracks, tagged from Live's OSC mirror). Exposed via a
+       quiet `Listen` toggle in the header and `get_live_audio`, plus concrete
+       non-jargon sound-selection coaching in `SYSTEM_PROMPT`.
+    3. **Frozen-track analysis (Slice C).** Spike on Live 12 how frozen
+       MIDI/audio tracks map to `Samples/Processed/Freeze/` for producers who
+       want multi-track post-FX comparison without soloing each track or on
+       older macOS versions (< 14.2).
 
 22. **Reference track library.** Waits on item 21. A separate view where the
     producer keeps a local library of analyzed reference tracks and pulls one
