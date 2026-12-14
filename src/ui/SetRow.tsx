@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GOAL_MAX_LENGTH } from "./goal";
+import { BounceView } from "../model/threads";
 import { BULLET_KINDS, BULLET_MAX_CHARS, Bullet, BulletKind, Note, addBullet, deleteBullet, editBullet } from "../notes/note";
 
 // Same persistence pattern as the disclosure: survive a webview reload, and
@@ -46,11 +47,17 @@ export function SetRow({
   onGoalChange,
   note,
   onNoteChange,
+  bounce = null,
+  onPickBounce,
+  onClearBounce,
 }: {
   goal: string;
   onGoalChange: (value: string) => void;
   note: Note;
   onNoteChange: (next: Note) => boolean;
+  bounce?: BounceView | null;
+  onPickBounce?: () => void;
+  onClearBounce?: () => void;
 }) {
   const [editingGoal, setEditingGoal] = useState(false);
   const empty = goal.trim() === "";
@@ -120,6 +127,36 @@ export function SetRow({
           Notes · {note.bullets.length}
         </button>
       </div>
+      {onPickBounce && (
+        <div className="card__bounce-row">
+          <span className="card__label card__goal-label">Bounce</span>
+          <button
+            type="button"
+            className={`card__goal${bounce === null ? " card__goal--empty" : ""}`}
+            onClick={onPickBounce}
+            title={bounce === null ? "Attach an exported audio file for this set" : `Replace bounce (${bounce.name})`}
+          >
+            <span className="card__goal-text">
+              {bounce === null
+                ? "Attach audio file…"
+                : bounce.exists
+                  ? bounce.name
+                  : `${bounce.name} (file moved)`}
+            </span>
+          </button>
+          {bounce !== null && onClearBounce && (
+            <button
+              type="button"
+              className="card__bounce-clear"
+              aria-label="Remove bounce"
+              title="Remove bounce"
+              onClick={onClearBounce}
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
       {open && (
         <div id="notes-panel" className="notes__panel" data-tauri-drag-region="false">
           {note.bullets.map((b) => (

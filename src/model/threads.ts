@@ -4,6 +4,11 @@ import { Outcome } from "../notes/outcomes";
 import { Exchange } from "../ui/thread";
 import { ThreadKey } from "../ui/threadStore";
 
+export interface BounceView {
+  name: string;
+  exists: boolean;
+}
+
 /** What Rust saved for a set: see src-tauri/src/threads.rs. */
 export interface SavedThread {
   exchanges: Exchange[];
@@ -14,10 +19,19 @@ export interface SavedThread {
   note: Bullet[];
   next_bullet: number;
   outcomes: Outcome[];
+  bounce?: BounceView | null;
 }
 
 export function loadThread(key: ThreadKey): Promise<SavedThread | null> {
   return invoke<SavedThread | null>("load_thread", { setId: key.id, setPath: key.path });
+}
+
+export function pickBounce(): Promise<BounceView | null> {
+  return invoke<BounceView | null>("pick_bounce");
+}
+
+export function clearBounce(): Promise<void> {
+  return invoke<void>("clear_bounce");
 }
 
 let writesLocked = false;

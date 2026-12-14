@@ -28,6 +28,12 @@ pub const BANDS: [(&str, f64); 7] = [
     ("presence", 6000.0),
     ("air", f64::INFINITY),
 ];
+/// Low-end peak search bounds (Hz): sub through upper bass.
+const LOW_MIN_HZ: f64 = 20.0;
+const LOW_MAX_HZ: f64 = 250.0;
+/// Ignore low-band peaks when less than 0.5% of total spectral power sits
+/// in 20–250 Hz, so window leakage from a bright hi-hat never reports a sub peak.
+const LOW_POWER_MIN_SHARE: f64 = 0.005;
 /// Two onsets closer than this are one.
 const ONSET_GAP_SECONDS: f64 = 0.05;
 /// Flux below this is no onset at all: a steady tone wobbles near 0.01, a
@@ -38,9 +44,12 @@ const ONSET_FLOOR: f32 = 0.05;
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpectrumStats {
     pub band_shares: Result<[f64; 7], &'static str>,
+    pub low_peak_hz: Stat,
     pub centroid_hz: Stat,
     pub onsets: usize,
     pub segment_centroid_hz: Vec<Stat>,
+    pub segment_band_shares: Vec<Result<[f64; 7], &'static str>>,
+    pub segment_low_peak_hz: Vec<Stat>,
 }
 
 /// A Hann STFT over each channel, power summed over channels.
@@ -134,12 +143,18 @@ pub struct Spectrum {
     short: Stft,
     previous: Vec<f32>,
     bands: [f64; 7],
+    low_first_bin: usize,
+    low_power: Vec<f64>,
     weighted: f64,
     total: f64,
     flux: Vec<f32>,
     position: u64,
     segments: Segments,
+    long_segments: Segments,
     segment_sums: Vec<(f64, f64)>,
+    segment_bands: Vec<[f64; 7]>,
+    segment_band_totals: Vec<f64>,
+    segment_low_power: Vec<Vec<f64>>,
 }
 
 impl Spectrum {
@@ -148,18 +163,29 @@ impl Spectrum {
         // 8192 points at 48 kHz, scaled with the rate to keep the bins' width.
         let long = ((u64::from(rate) * 8192 / 48_000) as usize).next_power_of_two().max(2048);
         let short = onset_fft(rate);
+        let bin_hz = f64::from(rate) / long as f64;
+        let max_bin = long / 2;
+        let low_first_bin = ((LOW_MIN_HZ / bin_hz).floor() as usize).clamp(1, max_bin);
+        let low_last_bin = ((LOW_MAX_HZ / bin_hz).ceil() as usize).clamp(low_first_bin, max_bin);
+        let low_len = low_last_bin - low_first_bin + 1;
         Spectrum {
             rate: f64::from(rate),
             long: Stft::new(long, long / 2, channels),
             short: Stft::new(short, short / 4, channels),
             previous: vec![0.0; short / 2 + 1],
             bands: [0.0; 7],
+            low_first_bin,
+            low_power: vec![0.0; low_len],
             weighted: 0.0,
             total: 0.0,
             flux: Vec::new(),
             position: 0,
+            long_segments: Segments::new(segments.clone()),
             segments: Segments::new(segments),
             segment_sums: vec![(0.0, 0.0); n],
+            segment_bands: vec![[0.0; 7]; n],
+            segment_band_totals: vec![0.0; n],
+            segment_low_power: (0..n).map(|_| vec![0.0; low_len]).collect(),
         }
     }
 
@@ -168,7 +194,7 @@ impl Spectrum {
             self.position += 1;
             if self.long.push(frame) {
                 self.long.measure();
-                self.record();
+                self.record(self.position as i64 - self.long.size as i64);
             }
             if self.short.push(frame) {
                 self.short.measure();
@@ -188,18 +214,45 @@ impl Spectrum {
         self.onset(false);
     }
 
-    fn record(&mut self) {
+    fn record(&mut self, start: i64) {
         let bin_hz = self.rate / self.long.size as f64;
         let (mut weighted, mut total) = (0.0, 0.0);
+        let mut frame_bands = [0.0; 7];
+        let low_end = self.low_first_bin + self.low_power.len();
         for (k, &p) in self.long.power.iter().enumerate().skip(1) {
             let hz = k as f64 * bin_hz;
             let band = BANDS.iter().position(|(_, top)| hz < *top).unwrap_or(BANDS.len() - 1);
+            frame_bands[band] += p;
             self.bands[band] += p;
+            if k >= self.low_first_bin && k < low_end {
+                self.low_power[k - self.low_first_bin] += p;
+            }
             weighted += hz * p;
             total += p;
         }
         self.weighted += weighted;
         self.total += total;
+        if !self.segment_bands.is_empty() && total > 0.0 {
+            let (size, mass) = (self.long.size as i64, &self.long.mass);
+            for (i, (a, b)) in self.long_segments.overlapping(start.max(0) as u64, (start + size).max(0) as u64) {
+                let lo = (a as i64 - start).clamp(0, size) as usize;
+                let hi = (b as i64 - start).clamp(0, size) as usize;
+                let share = (mass[hi] - mass[lo]) / mass[size as usize];
+                if share <= 0.0 {
+                    continue;
+                }
+                for (dst, &src) in self.segment_bands[i].iter_mut().zip(&frame_bands) {
+                    *dst += share * src;
+                }
+                self.segment_band_totals[i] += share * total;
+                for (dst, &src) in self.segment_low_power[i]
+                    .iter_mut()
+                    .zip(&self.long.power[self.low_first_bin..low_end])
+                {
+                    *dst += share * src;
+                }
+            }
+        }
     }
 
     /// `start`: the stream position of the onset frame's first sample, below
@@ -240,9 +293,10 @@ impl Spectrum {
     }
 
     pub fn finish(mut self) -> SpectrumStats {
+        let long_held = self.long.buffers[0].len() as i64;
         if self.long.pad() {
             self.long.measure();
-            self.record();
+            self.record(self.position as i64 - long_held);
         }
         let held = self.short.buffers[0].len() as i64;
         if self.short.pad() {
@@ -254,9 +308,29 @@ impl Spectrum {
                 self.flux.pop();
             }
         }
+        let bin_hz = self.rate / self.long.size as f64;
         let silent = self.total <= 1e-9;
+        let segment_band_shares = self
+            .segment_bands
+            .iter()
+            .zip(&self.segment_band_totals)
+            .map(|(bands, &total)| {
+                if total <= 1e-9 {
+                    Err("silent")
+                } else {
+                    Ok(bands.map(|b| b / total))
+                }
+            })
+            .collect();
+        let segment_low_peak_hz = self
+            .segment_low_power
+            .iter()
+            .zip(&self.segment_band_totals)
+            .map(|(lp, &total)| low_peak_hz(lp, self.low_first_bin, bin_hz, total))
+            .collect();
         SpectrumStats {
             band_shares: if silent { Err("silent") } else { Ok(self.bands.map(|b| b / self.total)) },
+            low_peak_hz: low_peak_hz(&self.low_power, self.low_first_bin, bin_hz, self.total),
             centroid_hz: if silent { Err("silent") } else { Ok(self.weighted / self.total) },
             onsets: onsets(&self.flux, self.short.hop as f64 / self.rate),
             segment_centroid_hz: self
@@ -264,8 +338,42 @@ impl Spectrum {
                 .iter()
                 .map(|(w, t)| if *t <= 1e-9 { Err("silent") } else { Ok(w / t) })
                 .collect(),
+            segment_band_shares,
+            segment_low_peak_hz,
         }
     }
+}
+
+/// Dominant frequency in 20–250 Hz via 3-point parabolic interpolation over
+/// log-power so the peak is accurate to ~1 Hz despite ~6 Hz bin spacing.
+fn low_peak_hz(power: &[f64], first_bin: usize, bin_hz: f64, total_power: f64) -> Stat {
+    if total_power <= 1e-9 {
+        return Err("silent");
+    }
+    let low_sum: f64 = power.iter().sum();
+    if low_sum <= 1e-9 || low_sum < LOW_POWER_MIN_SHARE * total_power {
+        return Err("no_low_end");
+    }
+    let (idx, &peak) = power
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .ok_or("no_low_end")?;
+    if peak <= 0.0 {
+        return Err("no_low_end");
+    }
+    let delta = if idx > 0 && idx + 1 < power.len() && power[idx - 1] > 0.0 && power[idx + 1] > 0.0 {
+        let (y0, y1, y2) = (power[idx - 1].ln(), peak.ln(), power[idx + 1].ln());
+        let denom = y0 - 2.0 * y1 + y2;
+        if denom.abs() > 1e-12 {
+            (0.5 * (y0 - y2) / denom).clamp(-0.5, 0.5)
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+    Ok(((first_bin + idx) as f64 + delta) * bin_hz)
 }
 
 /// Peaks of the flux that are the largest within ±3 frames, above a tenth of
@@ -468,5 +576,37 @@ mod tests {
         let s = spectrum(44_100, &x, vec![(0, 44_100), (44_100, 88_200)]);
         let (a, b) = (s.segment_centroid_hz[0].unwrap(), s.segment_centroid_hz[1].unwrap());
         assert!((a - 500.0).abs() < 100.0 && (b - 4000.0).abs() < 300.0, "{a} {b}");
+    }
+
+    #[test]
+    fn a_55_hz_sine_reads_its_low_peak_hz_within_1_hz() {
+        let x = sine(48_000, 55.0, 1.0, 0.5);
+        let s = spectrum(48_000, &x, vec![]);
+        let hz = s.low_peak_hz.unwrap();
+        assert!((hz - 55.0).abs() < 1.0, "expected ~55 Hz, got {hz}");
+    }
+
+    #[test]
+    fn a_bright_tone_has_no_low_peak_hz() {
+        let x = sine(48_000, 4000.0, 1.0, 0.5);
+        let s = spectrum(48_000, &x, vec![]);
+        assert_eq!(s.low_peak_hz, Err("no_low_end"));
+    }
+
+    #[test]
+    fn segments_keep_their_own_band_shares_and_low_peak_hz() {
+        // Section 0: 55 Hz sub; Section 1: 110 Hz bass + 3 kHz upper-mid.
+        let mut x = sine(48_000, 55.0, 1.5, 0.5);
+        let bass = sine(48_000, 110.0, 1.5, 0.4);
+        let top = sine(48_000, 3000.0, 1.5, 0.4);
+        x.extend(bass.iter().zip(&top).map(|(a, b)| a + b));
+        let n = (1.5 * 48_000.0) as u64;
+        let s = spectrum(48_000, &x, vec![(0, n), (n, 2 * n)]);
+        let seg0 = s.segment_band_shares[0].unwrap();
+        let seg1 = s.segment_band_shares[1].unwrap();
+        assert!(seg0[0] > 0.85, "seg0 sub share: {seg0:?}");
+        assert!(seg1[1] > 0.35 && seg1[4] > 0.35, "seg1 bass+upper_mid: {seg1:?}");
+        assert!((s.segment_low_peak_hz[0].unwrap() - 55.0).abs() < 1.5, "{:?}", s.segment_low_peak_hz[0]);
+        assert!((s.segment_low_peak_hz[1].unwrap() - 110.0).abs() < 1.5, "{:?}", s.segment_low_peak_hz[1]);
     }
 }

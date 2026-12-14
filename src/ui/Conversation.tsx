@@ -18,7 +18,7 @@ import { BlockNode, InlineNode, markTerms, parseMarkdown, termsIn } from "./mark
 import { Read, readingLog } from "./readingLog";
 import { waitingLabel } from "./waitingLabel";
 import { Exchange, begin, complete, fail } from "./thread";
-import { loadThread, saveThread } from "../model/threads";
+import { BounceView, clearBounce, loadThread, pickBounce, saveThread } from "../model/threads";
 import { SWITCH_HOLD_MS, ThreadKey, carryNote, classify, historyFrom, keyFor, recapLine } from "./threadStore";
 import { Note, emptyNote, mergeNote, noteDelta } from "../notes/note";
 import { moveLabel } from "../notes/move";
@@ -257,6 +257,7 @@ export function Conversation({
   const goalRef = useRef<string | null>(null);
   goalRef.current = goal;
   const [goalDraft, setGoalDraft] = useState("");
+  const [bounce, setBounce] = useState<BounceView | null>(null);
   // Reads this turn, for the log and the waiting line. Reset when a turn starts.
   const [reads, setReads] = useState<Read[]>([]);
   const [busy, setBusy] = useState(false);
@@ -356,6 +357,7 @@ export function Conversation({
       setGoal(restoredGoal);
       goalRef.current = restoredGoal;
       setGoalDraft("");
+      setBounce(saved?.bounce ?? null);
       keyRef.current = target;
       setKey(target);
       setThread(merged);
@@ -419,6 +421,31 @@ export function Conversation({
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
+  async function handlePickBounce() {
+    if (operations.install || busy) return;
+    try {
+      const picked = await pickBounce();
+      if (picked === null) return;
+      setBounce(picked);
+      setSaveError(null);
+      persist(keyRef.current, threadRef.current, noteRef.current);
+    } catch (e) {
+      setSaveError(typeof e === "string" ? e : `Could not attach bounce: ${String(e)}`);
+    }
+  }
+
+  async function handleClearBounce() {
+    if (operations.install || busy) return;
+    try {
+      await clearBounce();
+      setBounce(null);
+      setSaveError(null);
+      persist(keyRef.current, threadRef.current, noteRef.current);
+    } catch (e) {
+      setSaveError(`Could not remove bounce: ${String(e)}`);
+    }
+  }
+
   // Scroll only the answer area; scrolling ancestors can hide the controls.
   const newest = useRef<HTMLDivElement>(null);
   const scrollBody = useRef<HTMLDivElement>(null);
@@ -473,7 +500,10 @@ export function Conversation({
     // it was when the conversation started.
     const turn: ChatMessage[] = [
       ...history.slice(-MAX_HISTORY_MESSAGES),
-      { role: "user", content: `${buildContext(state, goal, note.bullets, outcomes)}\n\n---\n\n${asked}` },
+      {
+        role: "user",
+        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null)}\n\n---\n\n${asked}`,
+      },
     ];
     setHistory((h) => [
       ...h,
@@ -582,6 +612,9 @@ export function Conversation({
         onGoalChange={changeGoal}
         note={note}
         onNoteChange={changeNote}
+        bounce={bounce}
+        onPickBounce={() => void handlePickBounce()}
+        onClearBounce={() => void handleClearBounce()}
       />
       <div
         ref={scrollBody}

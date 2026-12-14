@@ -13,6 +13,7 @@
     "get_sample",
     "get_selected_clip",
     "get_selected_device",
-    "get_track_overview"
+    "get_track_overview",
+    "get_bounce"
   ]
 }

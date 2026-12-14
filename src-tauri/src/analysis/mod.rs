@@ -42,8 +42,8 @@ pub fn analyse(path: &Path, regions: &[(u64, u64)], segments: Option<&[(u64, u64
     let (rate, channels) = (source.rate, source.channels);
     let segments = segments.unwrap_or(&[]).to_vec();
     let mut levels = levels::Levels::new(rate, channels, segments.clone());
-    let mut spectrum = spectrum::Spectrum::new(rate, channels, segments);
-    let mut stereo = (channels == 2).then(|| stereo::Stereo::new(rate));
+    let mut spectrum = spectrum::Spectrum::new(rate, channels, segments.clone());
+    let mut stereo = (channels == 2).then(|| stereo::Stereo::with_segments(rate, segments));
     let mut pitch = pitch::PitchTracker::new(rate);
     // Live never plays the audio before a region, so nothing is measured
     // from it. It only says whether the region's start is an onset: a cut

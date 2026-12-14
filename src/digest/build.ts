@@ -93,6 +93,7 @@ export function buildContext(
   note: Bullet[] = [],
   outcomes: Outcome[] = [],
   now: number = Math.floor(Date.now() / 1000),
+  bounce: string | null = null,
 ): string {
   const lines: string[] = [];
 
@@ -153,6 +154,9 @@ export function buildContext(
   const trimmedGoal = goal.trim();
   if (trimmedGoal !== "") lines.push(`GOAL  ${trimmedGoal}`);
 
+  const trimmedBounce = bounce?.trim() ?? "";
+  if (trimmedBounce !== "") lines.push(`BOUNCE  ${fence(trimmedBounce)}`);
+
   // The set's outcomes, the producer's and the model's. Ids so a retirement can name
   // one; ages in the recap line's words; "producer's" so the model knows what it
   // cannot retire. The text is fenced like every other string the model did
@@ -211,6 +215,7 @@ export function buildContext(
       "notes in a Session clip use get_clip_notes; for what devices are on each " +
       "track use get_device_chains; for what is inside a Rack use get_rack_contents; " +
       "for the sample behind an audio clip or Simpler use get_sample; " +
+      "for loudness, spectrum, low-end peak Hz, and stereo width of an attached bounce use get_bounce; " +
       "for what plays where on the timeline use get_arrangement; for the notes " +
       "in a timeline clip use get_arrangement_notes; for one device's parameter " +
       "values (including on returns/master, or filtered by name) use get_device_params; " +

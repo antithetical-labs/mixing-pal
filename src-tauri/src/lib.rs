@@ -597,14 +597,16 @@ async fn execute_tool(
     args: serde_json::Value,
     context: Option<serde_json::Value>,
     ctx: tauri::State<'_, ToolContext>,
+    bounce_state: tauri::State<'_, Arc<BounceState>>,
     model_state: tauri::State<'_, Arc<ModelState>>,
     trace_state: tauri::State<'_, Arc<Mutex<Trace>>>,
 ) -> Result<ToolResult, String> {
     // Clone out of managed state so nothing borrowed from `State` is held
     // across the await.
     let ctx = ctx.inner().clone();
+    let attachment = bounce_state.current();
     let start = Instant::now();
-    let result = tools::execute(&ctx, &name, &args).await;
+    let result = tools::execute_with_bounce(&ctx, attachment.as_ref(), &name, &args).await;
     let duration_ms = start.elapsed().as_millis() as u64;
 
     // Locks taken only after the await above, one at a time, each released
@@ -644,6 +646,46 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Active set's attached bounce file. Stored behind `SourcePath` so the full
+/// filesystem path stays inside Rust and never enters React state or traces.
+struct BounceState {
+    active: Mutex<Option<tools::bounce::BounceAttachment>>,
+}
+
+impl BounceState {
+    fn new() -> Self {
+        BounceState { active: Mutex::new(None) }
+    }
+
+    fn current(&self) -> Option<tools::bounce::BounceAttachment> {
+        self.active.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn set(&self, next: Option<tools::bounce::BounceAttachment>) {
+        if let Ok(mut g) = self.active.lock() {
+            *g = next;
+        }
+    }
+
+    fn path_string(&self) -> Option<String> {
+        self.active.lock().ok().and_then(|g| g.as_ref().map(|b| b.path_str().to_string()))
+    }
+}
+
+/// Safe view of a loaded thread returned to the webview: omits `bounce_path`
+/// and exposes only `bounce` (basename + whether the file still exists).
+#[derive(Debug, Clone, serde::Serialize)]
+struct LoadedThread {
+    exchanges: Vec<threads::Exchange>,
+    goal: Option<String>,
+    saved_at: u64,
+    note: Vec<threads::Bullet>,
+    next_bullet: u64,
+    outcomes: Vec<threads::Outcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bounce: Option<tools::bounce::BounceView>,
+}
+
 /// The saved thread for a set, by its stored id and then by its path. None
 /// when there is none, and the card starts that set's thread empty. An
 /// error when the file could not be read, and the card keeps what it shows.
@@ -652,14 +694,31 @@ fn load_thread(
     set_id: String,
     set_path: Option<String>,
     state: tauri::State<'_, Arc<ModelState>>,
-) -> Result<Option<threads::Thread>, String> {
-    threads::load(
+    bounce_state: tauri::State<'_, Arc<BounceState>>,
+) -> Result<Option<LoadedThread>, String> {
+    let loaded = threads::load(
         &state.config_dir.join(threads::THREADS_DIR),
         &set_id,
         set_path.as_deref(),
         unix_now(),
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let Some(t) = loaded else {
+        bounce_state.set(None);
+        return Ok(None);
+    };
+    let attachment = t.bounce_path.map(tools::bounce::BounceAttachment::new);
+    let bounce = attachment.as_ref().map(tools::bounce::BounceAttachment::view);
+    bounce_state.set(attachment);
+    Ok(Some(LoadedThread {
+        exchanges: t.exchanges,
+        goal: t.goal,
+        saved_at: t.saved_at,
+        note: t.note,
+        next_bullet: t.next_bullet,
+        outcomes: t.outcomes,
+        bounce,
+    }))
 }
 
 #[tauri::command]
@@ -672,8 +731,17 @@ fn save_thread(
     next_bullet: u64,
     outcomes: Vec<threads::Outcome>,
     state: tauri::State<'_, Arc<ModelState>>,
+    bounce_state: tauri::State<'_, Arc<BounceState>>,
 ) -> Result<(), String> {
-    let thread = threads::Thread { exchanges, goal, saved_at: unix_now(), note, next_bullet, outcomes };
+    let thread = threads::Thread {
+        exchanges,
+        goal,
+        saved_at: unix_now(),
+        note,
+        next_bullet,
+        outcomes,
+        bounce_path: bounce_state.path_string(),
+    };
     threads::save(
         &state.config_dir.join(threads::THREADS_DIR),
         &set_id,
@@ -681,6 +749,70 @@ fn save_thread(
         &thread,
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn choose_audio_file_macos() -> Result<Option<String>, String> {
+    let out = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            r#"POSIX path of (choose file with prompt "Choose a bounce audio file" of type {"public.audio"})"#,
+        ])
+        .output()
+        .map_err(|e| format!("Could not open the file picker: {e}"))?;
+    if !out.status.success() {
+        // Exit code 1 with "User canceled" is a normal dismissal.
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if stderr.contains("-128") || stderr.to_lowercase().contains("cancel") {
+            return Ok(None);
+        }
+        return Err("Could not open the file picker.".into());
+    }
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((!path.is_empty()).then_some(path))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn choose_audio_file_macos() -> Result<Option<String>, String> {
+    Err("Choosing a bounce file is supported on macOS only.".into())
+}
+
+#[tauri::command]
+async fn pick_bounce(
+    bounce_state: tauri::State<'_, Arc<BounceState>>,
+) -> Result<Option<tools::bounce::BounceView>, String> {
+    let picked = tokio::task::spawn_blocking(choose_audio_file_macos)
+        .await
+        .map_err(|_| "Could not open the file picker.".to_string())??;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let validate_path = path.clone();
+    let view = tokio::task::spawn_blocking(move || tools::bounce::validate_bounce_file(&validate_path))
+        .await
+        .map_err(|_| "Could not read that audio file.".to_string())?
+        .map_err(|e| match e {
+            analysis::decode::AnalysisError::UnsupportedFormat => {
+                "That file is not a supported audio format (use WAV, AIFF, FLAC, MP3, OGG, or M4A).".to_string()
+            }
+            analysis::decode::AnalysisError::UnsupportedChannels => {
+                "Only mono or stereo bounce files are supported.".to_string()
+            }
+            analysis::decode::AnalysisError::FileOnlineOnly => {
+                "That file is stored online only; download it first.".to_string()
+            }
+            analysis::decode::AnalysisError::FileNotPermitted => {
+                "Mixing Pal does not have permission to read that file.".to_string()
+            }
+            _ => "Could not read that audio file.".to_string(),
+        })?;
+    bounce_state.set(Some(tools::bounce::BounceAttachment::new(path)));
+    Ok(Some(view))
+}
+
+#[tauri::command]
+fn clear_bounce(bounce_state: tauri::State<'_, Arc<BounceState>>) {
+    bounce_state.set(None);
 }
 
 #[tauri::command]
@@ -1074,6 +1206,8 @@ pub fn run() {
             set_experience,
             load_thread,
             save_thread,
+            pick_bounce,
+            clear_bounce,
             model_complete,
             account_status,
             account_send_code,
@@ -1128,6 +1262,7 @@ pub fn run() {
                 coalescer: coalescer.clone(),
                 query: live_query.clone(),
             });
+            app.manage(Arc::new(BounceState::new()));
 
             // Managed before the bind attempt for the same reason: a failed
             // socket must not take tracing down with it, and the trace pane

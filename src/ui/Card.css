@@ -105,6 +105,30 @@
   padding: var(--space-2) var(--space-4);
 }
 
+.card__bounce-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+.card__bounce-clear {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 0 var(--space-1);
+  font: inherit;
+  font-size: var(--text-md);
+  color: var(--text-faint);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.card__bounce-clear:hover,
+.card__bounce-clear:focus-visible {
+  color: var(--text-secondary);
+}
+
 .card__goal-label {
   flex: none;
 }

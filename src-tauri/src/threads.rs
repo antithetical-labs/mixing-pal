@@ -91,6 +91,10 @@ pub struct Thread {
     /// Files from before outcomes existed read as an empty log.
     #[serde(default)]
     pub outcomes: Vec<Outcome>,
+    /// Local path of the producer's attached bounce file for this set.
+    /// Persisted locally only; never sent to the frontend, model, or proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounce_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -310,6 +314,7 @@ mod tests {
             note: vec![],
             next_bullet: 0,
             outcomes: vec![],
+            bounce_path: None,
         }
     }
 
