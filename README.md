@@ -5,10 +5,10 @@ producer has open and answers questions about it in plain language. The
 producer can ask what is fighting what instead of soloing twelve tracks to
 find out.
 
-It is a macOS app, built and verified against Ableton Live 12.
-
-**Status:** no longer actively developed. The hosted service is still up, and
-the signed app is at [mixingpal.com](https://mixingpal.com).
+It is a macOS app, built and verified against Ableton Live 12 (Lite, Intro,
+Standard and Suite; no Max for Live needed). The signed, notarized macOS build
+with a 7-day free trial is at [mixingpal.com](https://mixingpal.com), or you
+can run it from source with your own model key below.
 
 ## What the model sees
 
@@ -19,6 +19,7 @@ with every question:
 SET  132 BPM · A Minor · stopped
 SECTIONS (beats; bars assume 4/4)  «Intro» 0 (bar 1), «Drop» 64 (bar 17)
 GOAL  dark garage, 2am
+LIVE AUDIO  Mix, solo «Drums», solo «Bass»
 
 TRACKS  (4)
  0 «Pad» -6.0 dB — selected
@@ -27,11 +28,15 @@ TRACKS  (4)
  3 «Bass» -5.0 dB
 ```
 
-When the model needs more, it calls one of ten read tools: track detail, the
-mixer, clips, clip notes, the arrangement, arrangement notes, device chains,
-device parameters, rack contents, and samples. The sample tool decodes the
-audio file on the producer's machine and sends the model measurements of
-level, pitch, spectrum and stereo width.
+When the model needs more, it calls one of fifteen read-only tools: track
+detail, track overview, the mixer, clips, clip notes, the arrangement,
+arrangement notes, selected clip (with Drum Rack pad names), selected device,
+device chains, device parameters, rack contents, samples, local bounce spectral
+analysis, and optional passive live audio capture (macOS 14.2+ CoreAudio tap).
+All audio analysis runs locally on the producer's machine and sends only
+numeric measurements of loudness, pitch, 7-band spectrum, low-end peak Hz and
+stereo width. Audio files never leave the Mac, and the connector never writes
+to the set.
 
 ## How it fits together
 
