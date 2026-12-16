@@ -7,6 +7,7 @@ mod deltas;
 mod install;
 mod model;
 mod proxy;
+mod references;
 mod osc;
 mod settings;
 mod threads;
@@ -603,6 +604,7 @@ async fn execute_tool(
     ctx: tauri::State<'_, ToolContext>,
     bounce_state: tauri::State<'_, Arc<BounceState>>,
     live_audio: tauri::State<'_, Arc<audio_tap::LiveAudioState>>,
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
     model_state: tauri::State<'_, Arc<ModelState>>,
     trace_state: tauri::State<'_, Arc<Mutex<Trace>>>,
 ) -> Result<ToolResult, String> {
@@ -611,8 +613,17 @@ async fn execute_tool(
     let ctx = ctx.inner().clone();
     let attachment = bounce_state.current();
     let live_audio = live_audio.inner().clone();
+    let reference_store = reference_store.inner().clone();
     let start = Instant::now();
-    let result = tools::execute_with_audio(&ctx, attachment.as_ref(), Some(live_audio.as_ref()), &name, &args).await;
+    let result = tools::execute_with_context(
+        &ctx,
+        attachment.as_ref(),
+        Some(live_audio.as_ref()),
+        Some(reference_store.as_ref()),
+        &name,
+        &args,
+    )
+    .await;
     let duration_ms = start.elapsed().as_millis() as u64;
 
     // Locks taken only after the await above, one at a time, each released
@@ -679,7 +690,8 @@ impl BounceState {
 }
 
 /// Safe view of a loaded thread returned to the webview: omits `bounce_path`
-/// and exposes only `bounce` (basename + whether the file still exists).
+/// and exposes only `bounce` (basename + whether the file still exists) and
+/// validated `reference_ids`.
 #[derive(Debug, Clone, serde::Serialize)]
 struct LoadedThread {
     exchanges: Vec<threads::Exchange>,
@@ -690,6 +702,8 @@ struct LoadedThread {
     outcomes: Vec<threads::Outcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bounce: Option<tools::bounce::BounceView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reference_ids: Vec<String>,
 }
 
 /// The saved thread for a set, by its stored id and then by its path. None
@@ -702,6 +716,7 @@ fn load_thread(
     state: tauri::State<'_, Arc<ModelState>>,
     bounce_state: tauri::State<'_, Arc<BounceState>>,
     live_audio: tauri::State<'_, Arc<audio_tap::LiveAudioState>>,
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
 ) -> Result<Option<LoadedThread>, String> {
     // Drop captured live audio when switching to another set so audio from
     // the previous project never leaks into the new one.
@@ -715,6 +730,7 @@ fn load_thread(
     .map_err(|e| e.to_string())?;
     let Some(t) = loaded else {
         bounce_state.set(None);
+        reference_store.set_active_ids(Vec::new());
         return Ok(None);
     };
     let attachment = t
@@ -723,6 +739,7 @@ fn load_thread(
         .filter(|a| a.view().exists);
     let bounce = attachment.as_ref().map(tools::bounce::BounceAttachment::view);
     bounce_state.set(attachment);
+    let reference_ids = reference_store.set_active_ids(t.reference_ids);
     Ok(Some(LoadedThread {
         exchanges: t.exchanges,
         goal: t.goal,
@@ -731,6 +748,7 @@ fn load_thread(
         next_bullet: t.next_bullet,
         outcomes: t.outcomes,
         bounce,
+        reference_ids,
     }))
 }
 
@@ -743,9 +761,15 @@ fn save_thread(
     note: Vec<threads::Bullet>,
     next_bullet: u64,
     outcomes: Vec<threads::Outcome>,
+    reference_ids: Option<Vec<String>>,
     state: tauri::State<'_, Arc<ModelState>>,
     bounce_state: tauri::State<'_, Arc<BounceState>>,
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
 ) -> Result<(), String> {
+    let reference_ids = match reference_ids {
+        Some(ids) => reference_store.sanitize_ids(ids),
+        None => reference_store.active_ids(),
+    };
     let thread = threads::Thread {
         exchanges,
         goal,
@@ -754,6 +778,7 @@ fn save_thread(
         next_bullet,
         outcomes,
         bounce_path: bounce_state.path_string(),
+        reference_ids,
     };
     threads::save(
         &state.config_dir.join(threads::THREADS_DIR),
@@ -765,12 +790,12 @@ fn save_thread(
 }
 
 #[cfg(target_os = "macos")]
-fn choose_audio_file_macos() -> Result<Option<String>, String> {
+fn choose_audio_file_macos_prompt(prompt: &str) -> Result<Option<String>, String> {
+    let script = format!(
+        r#"POSIX path of (choose file with prompt "{prompt}" of type {{"public.audio"}})"#
+    );
     let out = std::process::Command::new("osascript")
-        .args([
-            "-e",
-            r#"POSIX path of (choose file with prompt "Choose a bounce audio file" of type {"public.audio"})"#,
-        ])
+        .args(["-e", &script])
         .output()
         .map_err(|e| format!("Could not open the file picker: {e}"))?;
     if !out.status.success() {
@@ -786,15 +811,39 @@ fn choose_audio_file_macos() -> Result<Option<String>, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn choose_audio_file_macos() -> Result<Option<String>, String> {
-    Err("Choosing a bounce file is supported on macOS only.".into())
+fn choose_audio_file_macos_prompt(_prompt: &str) -> Result<Option<String>, String> {
+    Err("Choosing an audio file is supported on macOS only.".into())
+}
+
+fn analysis_error_message(e: analysis::decode::AnalysisError, kind: &str) -> String {
+    match e {
+        analysis::decode::AnalysisError::UnsupportedFormat => {
+            "That file is not a supported audio format (use WAV, AIFF, FLAC, MP3, OGG, or M4A).".to_string()
+        }
+        analysis::decode::AnalysisError::UnsupportedChannels => {
+            format!("Only mono or stereo {kind} files are supported.")
+        }
+        analysis::decode::AnalysisError::FileOnlineOnly => {
+            "That file is stored online only; download it first.".to_string()
+        }
+        analysis::decode::AnalysisError::FileNotPermitted => {
+            "Mixing Pal does not have permission to read that file.".to_string()
+        }
+        analysis::decode::AnalysisError::RegionTooLong => {
+            "That audio file is too long to analyze (maximum 10 minutes at up to 96 kHz, or 5 minutes at 192 kHz).".to_string()
+        }
+        analysis::decode::AnalysisError::AnalysisTimeout => {
+            "Analyzing that file took too long. Try a shorter audio file (under 10 minutes).".to_string()
+        }
+        _ => "Could not read that audio file.".to_string(),
+    }
 }
 
 #[tauri::command]
 async fn pick_bounce(
     bounce_state: tauri::State<'_, Arc<BounceState>>,
 ) -> Result<Option<tools::bounce::BounceView>, String> {
-    let picked = tokio::task::spawn_blocking(choose_audio_file_macos)
+    let picked = tokio::task::spawn_blocking(|| choose_audio_file_macos_prompt("Choose a bounce audio file"))
         .await
         .map_err(|_| "Could not open the file picker.".to_string())??;
     let Some(path) = picked else {
@@ -804,21 +853,7 @@ async fn pick_bounce(
     let view = tokio::task::spawn_blocking(move || tools::bounce::validate_bounce_file(&validate_path))
         .await
         .map_err(|_| "Could not read that audio file.".to_string())?
-        .map_err(|e| match e {
-            analysis::decode::AnalysisError::UnsupportedFormat => {
-                "That file is not a supported audio format (use WAV, AIFF, FLAC, MP3, OGG, or M4A).".to_string()
-            }
-            analysis::decode::AnalysisError::UnsupportedChannels => {
-                "Only mono or stereo bounce files are supported.".to_string()
-            }
-            analysis::decode::AnalysisError::FileOnlineOnly => {
-                "That file is stored online only; download it first.".to_string()
-            }
-            analysis::decode::AnalysisError::FileNotPermitted => {
-                "Mixing Pal does not have permission to read that file.".to_string()
-            }
-            _ => "Could not read that audio file.".to_string(),
-        })?;
+        .map_err(|e| analysis_error_message(e, "bounce"))?;
     bounce_state.set(Some(tools::bounce::BounceAttachment::new(path)));
     Ok(Some(view))
 }
@@ -826,6 +861,73 @@ async fn pick_bounce(
 #[tauri::command]
 fn clear_bounce(bounce_state: tauri::State<'_, Arc<BounceState>>) {
     bounce_state.set(None);
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct ReferenceLibraryView {
+    tracks: Vec<references::ReferenceSummary>,
+    active_ids: Vec<String>,
+}
+
+#[tauri::command]
+fn list_references(
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
+) -> ReferenceLibraryView {
+    ReferenceLibraryView {
+        tracks: reference_store.list(),
+        active_ids: reference_store.active_ids(),
+    }
+}
+
+#[tauri::command]
+async fn pick_reference(
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
+) -> Result<Option<references::ReferenceSummary>, String> {
+    if reference_store.list().len() >= references::MAX_LIBRARY_TRACKS {
+        return Err(format!(
+            "Reference library is full ({} tracks). Remove one before adding another.",
+            references::MAX_LIBRARY_TRACKS
+        ));
+    }
+    let picked = tokio::task::spawn_blocking(|| choose_audio_file_macos_prompt("Choose a reference track"))
+        .await
+        .map_err(|_| "Could not open the file picker.".to_string())??;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let now = unix_now();
+    let track = tokio::task::spawn_blocking(move || references::analyze_reference_file(std::path::Path::new(&path), now))
+        .await
+        .map_err(|_| "Could not analyze that audio file.".to_string())?
+        .map_err(|e| analysis_error_message(e, "reference"))?;
+    let summary = reference_store.add_track(track)?;
+    Ok(Some(summary))
+}
+
+#[tauri::command]
+fn update_reference(
+    id: String,
+    name: String,
+    note: String,
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
+) -> Result<references::ReferenceSummary, String> {
+    reference_store.update_track(&id, name, note)
+}
+
+#[tauri::command]
+fn delete_reference(
+    id: String,
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
+) -> Result<Vec<String>, String> {
+    reference_store.delete_track(&id)
+}
+
+#[tauri::command]
+fn set_active_references(
+    ids: Vec<String>,
+    reference_store: tauri::State<'_, Arc<references::ReferenceStore>>,
+) -> Vec<String> {
+    reference_store.set_active_ids(ids)
 }
 
 #[tauri::command]
@@ -1252,6 +1354,11 @@ pub fn run() {
             save_thread,
             pick_bounce,
             clear_bounce,
+            list_references,
+            pick_reference,
+            update_reference,
+            delete_reference,
+            set_active_references,
             get_live_audio_status,
             set_live_audio_enabled,
             open_audio_capture_settings,
@@ -1324,6 +1431,7 @@ pub fn run() {
             // bind attempt for the same reason everything else here is: a
             // failed socket must not take the chat pane down with it.
             let config_dir = app.path().app_config_dir().unwrap_or_else(|_| PathBuf::from("."));
+            app.manage(Arc::new(references::ReferenceStore::load(&config_dir)));
             let proxy = Arc::new(proxy::Proxy::new(&config_dir));
             app.manage(proxy.clone());
             tauri::async_runtime::spawn(async move {

@@ -46,11 +46,15 @@ export function SetRow({
   onGoalChange,
   note,
   onNoteChange,
+  referenceCount = 0,
+  onOpenReferences,
 }: {
   goal: string;
   onGoalChange: (value: string) => void;
   note: Note;
   onNoteChange: (next: Note) => boolean;
+  referenceCount?: number;
+  onOpenReferences?: () => void;
 }) {
   const [editingGoal, setEditingGoal] = useState(false);
   const empty = goal.trim() === "";
@@ -108,6 +112,20 @@ export function SetRow({
             <span className="card__goal-pencil" aria-hidden="true">
               ✎
             </span>
+          </button>
+        )}
+        {onOpenReferences !== undefined && (
+          <button
+            type="button"
+            className={`notes__chip${referenceCount > 0 ? " refs__chip--active" : ""}`}
+            onClick={onOpenReferences}
+            title={
+              referenceCount > 0
+                ? `${referenceCount} reference track${referenceCount === 1 ? "" : "s"} active for this set`
+                : "Open reference track library"
+            }
+          >
+            {referenceCount > 0 ? `Refs · ${referenceCount}` : "Refs"}
           </button>
         )}
         <button

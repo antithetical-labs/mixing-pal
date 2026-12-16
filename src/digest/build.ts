@@ -95,6 +95,7 @@ export function buildContext(
   now: number = Math.floor(Date.now() / 1000),
   bounce: string | null = null,
   liveAudio: { enabled: boolean; captures: string[]; permission_needed: boolean } | null = null,
+  references: string[] = [],
 ): string {
   const lines: string[] = [];
 
@@ -157,6 +158,11 @@ export function buildContext(
 
   const trimmedBounce = bounce?.trim() ?? "";
   if (trimmedBounce !== "") lines.push(`BOUNCE  ${fence(trimmedBounce)}`);
+
+  const activeRefs = references.map((r) => r.trim()).filter((r) => r !== "");
+  if (activeRefs.length > 0) {
+    lines.push(`REFERENCES  ${activeRefs.map(fence).join(", ")}`);
+  }
 
   if (liveAudio?.enabled) {
     if (liveAudio.permission_needed) {
@@ -235,6 +241,7 @@ export function buildContext(
       "for the sample behind an audio clip or Simpler use get_sample; " +
       "for loudness, spectrum, low-end peak Hz, and stereo width of an attached bounce use get_bounce; " +
       "for recent live audio captured while Live plays (mix and soloed tracks) use get_live_audio; " +
+      "for local DSP profiles of attached reference tracks use get_references; " +
       "for what plays where on the timeline use get_arrangement; for the notes " +
       "in a timeline clip use get_arrangement_notes; for one device's parameter " +
       "values (including on returns/master, or filtered by name) use get_device_params; " +

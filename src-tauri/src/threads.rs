@@ -95,6 +95,9 @@ pub struct Thread {
     /// Persisted locally only; never sent to the frontend, model, or proxy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounce_path: Option<String>,
+    /// IDs of reference tracks from the local reference library attached to this set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reference_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -248,7 +251,7 @@ pub fn prune(dir: &Path, now: u64) -> std::io::Result<usize> {
             continue;
         }
         let file = dir.join(&e.file);
-        if let Some(thread) = read_thread(&file).filter(|t| !t.note.is_empty() || t.goal.is_some() || !t.outcomes.is_empty()) {
+        if let Some(thread) = read_thread(&file).filter(|t| !t.note.is_empty() || t.goal.is_some() || !t.outcomes.is_empty() || !t.reference_ids.is_empty()) {
             if thread.exchanges.is_empty() {
                 // Already pruned to its note on an earlier startup.
                 kept.push(e);
@@ -315,6 +318,7 @@ mod tests {
             next_bullet: 0,
             outcomes: vec![],
             bounce_path: None,
+            reference_ids: vec![],
         }
     }
 
@@ -596,5 +600,21 @@ mod tests {
         t.next_bullet = 1;
         save(&dir, ID, Some(PATH), &t).unwrap();
         assert_eq!(load(&dir, ID, Some(PATH), 200).unwrap(), Some(t));
+    }
+
+    #[test]
+    fn reference_ids_round_trip_and_survive_transcript_retention() {
+        let dir = scratch();
+        let mut t = thread("q", 100);
+        t.reference_ids = vec!["ref-a".into(), "ref-b".into()];
+        save(&dir, ID, Some(PATH), &t).unwrap();
+        assert_eq!(load(&dir, ID, Some(PATH), 100).unwrap(), Some(t.clone()));
+
+        // After 30 days, exchanges prune but attached reference_ids stay.
+        let dropped = prune(&dir, 100 + RETENTION.as_secs()).unwrap();
+        assert_eq!(dropped, 1);
+        let kept = load(&dir, ID, Some(PATH), 100 + RETENTION.as_secs()).unwrap().unwrap();
+        assert!(kept.exchanges.is_empty());
+        assert_eq!(kept.reference_ids, vec!["ref-a", "ref-b"]);
     }
 }
