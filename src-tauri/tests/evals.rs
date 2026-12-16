@@ -1343,6 +1343,10 @@ fn synth_bass_vs_kick_live_audio() -> Arc<LiveAudioState> {
         LiveSnapshot {
             label: "Drums".into(),
             is_mix: false,
+            section: None,
+            start_beat: None,
+            end_beat: None,
+            beats_per_bar: None,
             rate,
             channels: 2,
             samples: drums,
@@ -1352,6 +1356,10 @@ fn synth_bass_vs_kick_live_audio() -> Arc<LiveAudioState> {
         LiveSnapshot {
             label: "Bass".into(),
             is_mix: false,
+            section: None,
+            start_beat: None,
+            end_beat: None,
+            beats_per_bar: None,
             rate,
             channels: 2,
             samples: bass,

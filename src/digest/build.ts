@@ -162,7 +162,13 @@ export function buildContext(
     if (liveAudio.permission_needed) {
       lines.push("LIVE AUDIO  listening enabled, but no audio signal yet (macOS System Audio Recording permission may be off)");
     } else if (liveAudio.captures.length > 0) {
-      const labels = liveAudio.captures.map((c) => (c === "Mix" ? "Mix" : fence(c))).join(", ");
+      const labels = liveAudio.captures
+        .map((c) => {
+          if (c === "Mix") return "Mix";
+          const sec = /^Mix \((.+)\)$/.exec(c);
+          return sec ? `Mix (${fence(sec[1])})` : fence(c);
+        })
+        .join(", ");
       lines.push(`LIVE AUDIO  listening (captured: ${labels})`);
     } else {
       lines.push("LIVE AUDIO  listening (press Play in Live to capture)");
