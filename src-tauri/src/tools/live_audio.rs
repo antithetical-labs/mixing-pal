@@ -93,6 +93,9 @@ fn render_snapshot(snap: &LiveSnapshot, stats: &Stats, now: Instant) -> Value {
 
     if snap.is_mix {
         fields.insert("kind".into(), json!("mix"));
+        if let Some(sec) = &snap.section {
+            fields.insert("section".into(), json!(fence(sec)));
+        }
         if !snap.muted_tracks.is_empty() {
             fields.insert(
                 "muted_tracks".into(),
@@ -102,15 +105,31 @@ fn render_snapshot(snap: &LiveSnapshot, stats: &Stats, now: Instant) -> Value {
     } else {
         fields.insert("kind".into(), json!("solo"));
         fields.insert("track".into(), json!(fence(&snap.label)));
+        if let Some(sec) = &snap.section {
+            fields.insert("section".into(), json!(fence(sec)));
+        }
+    }
+
+    if let (Some(sb), Some(eb)) = (snap.start_beat, snap.end_beat) {
+        if let Some(bpb) = snap.beats_per_bar.filter(|b| b.is_finite() && *b > 0.0) {
+            fields.insert("start_bar".into(), json!(r1(sb / bpb + 1.0)));
+            fields.insert("end_bar".into(), json!(r1(eb / bpb + 1.0)));
+        } else {
+            fields.insert("start_beats".into(), json!(r1(sb)));
+            fields.insert("end_beats".into(), json!(r1(eb)));
+        }
     }
 
     let age_s = now.saturating_duration_since(snap.captured_at).as_secs_f64();
     fields.insert("age_seconds".into(), json!(r1(age_s)));
     fields.insert("seconds".into(), json!(r2(stats.seconds)));
 
+    put_stat(&mut fields, &mut why, "lufs", stats.levels.lufs, r1);
     put_stat(&mut fields, &mut why, "rms_dbfs", stats.levels.rms_dbfs, r1);
     put_stat(&mut fields, &mut why, "true_peak_dbfs", stats.levels.true_peak_dbfs, r1);
     put_stat(&mut fields, &mut why, "crest_db", stats.levels.crest_db, r1);
+    fields.insert("silent_share".into(), json!(r2(stats.levels.silent_share)));
+    put_stat(&mut fields, &mut why, "onsets_per_second", stats.onsets_per_second, r1);
 
     match stats.spectrum.band_shares {
         Ok(shares) => {
@@ -176,20 +195,24 @@ pub async fn execute(state: Option<&LiveAudioState>, args: &Value) -> ToolResult
         );
     }
 
-    let (mix, solos) = state.snapshots();
-    let mut selected_mix = mix;
-    let mut selected_solos = solos;
+    let (mut selected_mixes, mut selected_solos) = state.snapshots();
 
     if let Some(needle) = target {
         if needle == "mix" || needle == "master" || needle == "main" {
             selected_solos.clear();
         } else {
-            selected_mix = None;
-            selected_solos.retain(|s| s.label.to_lowercase().contains(&needle));
+            selected_mixes.retain(|m| {
+                m.section.as_deref().is_some_and(|s| s.to_lowercase().contains(&needle))
+                    || m.label.to_lowercase().contains(&needle)
+            });
+            selected_solos.retain(|s| {
+                s.label.to_lowercase().contains(&needle)
+                    || s.section.as_deref().is_some_and(|sec| sec.to_lowercase().contains(&needle))
+            });
         }
     }
 
-    if selected_mix.is_none() && selected_solos.is_empty() {
+    if selected_mixes.is_empty() && selected_solos.is_empty() {
         return ToolResult::live(
             json!({ "about": ABOUT }),
             Some("no_live_audio_captured".into()),
@@ -198,10 +221,13 @@ pub async fn execute(state: Option<&LiveAudioState>, args: &Value) -> ToolResult
 
     let now = Instant::now();
     let analysed = tokio::task::spawn_blocking(move || {
-        let mix_val = selected_mix.and_then(|snap| {
-            let stats = analyse_pcm(snap.rate, snap.channels, &snap.samples, None)?;
-            Some(render_snapshot(&snap, &stats, now))
-        });
+        let mix_vals: Vec<Value> = selected_mixes
+            .into_iter()
+            .filter_map(|snap| {
+                let stats = analyse_pcm(snap.rate, snap.channels, &snap.samples, None)?;
+                Some(render_snapshot(&snap, &stats, now))
+            })
+            .collect();
         let solo_vals: Vec<Value> = selected_solos
             .into_iter()
             .filter_map(|snap| {
@@ -209,14 +235,14 @@ pub async fn execute(state: Option<&LiveAudioState>, args: &Value) -> ToolResult
                 Some(render_snapshot(&snap, &stats, now))
             })
             .collect();
-        (mix_val, solo_vals)
+        (mix_vals, solo_vals)
     })
     .await;
 
-    let Ok((mix_val, solo_vals)) = analysed else {
+    let Ok((mix_vals, solo_vals)) = analysed else {
         return ToolResult::missing("analysis_failed");
     };
-    if mix_val.is_none() && solo_vals.is_empty() {
+    if mix_vals.is_empty() && solo_vals.is_empty() {
         return ToolResult::live(
             json!({ "about": ABOUT }),
             Some("no_live_audio_captured".into()),
@@ -225,8 +251,8 @@ pub async fn execute(state: Option<&LiveAudioState>, args: &Value) -> ToolResult
 
     let mut payload = Map::new();
     payload.insert("about".into(), json!(ABOUT));
-    if let Some(m) = mix_val {
-        payload.insert("mix".into(), m);
+    if !mix_vals.is_empty() {
+        payload.insert("mixes".into(), Value::Array(mix_vals));
     }
     if !solo_vals.is_empty() {
         payload.insert("solos".into(), Value::Array(solo_vals));
@@ -262,6 +288,10 @@ mod tests {
             LiveSnapshot {
                 label: "Drums".into(),
                 is_mix: false,
+                section: Some("Drop".into()),
+                start_beat: Some(64.0),
+                end_beat: Some(68.0),
+                beats_per_bar: Some(4.0),
                 rate,
                 channels: 2,
                 samples: interleave(&kick, &kick),
@@ -271,6 +301,10 @@ mod tests {
             LiveSnapshot {
                 label: "Bass".into(),
                 is_mix: false,
+                section: None,
+                start_beat: None,
+                end_beat: None,
+                beats_per_bar: None,
                 rate,
                 channels: 2,
                 samples: interleave(&bass, &bass),
@@ -287,7 +321,65 @@ mod tests {
         let drums = solos.iter().find(|s| s["track"] == "«Drums»").unwrap();
         let bass_v = solos.iter().find(|s| s["track"] == "«Bass»").unwrap();
         assert!((drums["low_peak_hz"]["hz"].as_f64().unwrap() - 60.0).abs() < 2.0, "{drums}");
+        assert_eq!(drums["section"], "«Drop»");
+        assert_eq!(drums["start_bar"], 17.0);
+        assert_eq!(drums["end_bar"], 18.0);
+        assert!(drums["lufs"].as_f64().is_some(), "{drums}");
+        assert!(drums["onsets_per_second"].as_f64().is_some(), "{drums}");
+        assert!(drums["silent_share"].as_f64().is_some(), "{drums}");
         assert!((bass_v["low_peak_hz"]["hz"].as_f64().unwrap() - 110.0).abs() < 2.0, "{bass_v}");
         assert!(bass_v["centroid_hz"].as_f64().unwrap() > 400.0, "{bass_v}");
+    }
+
+    #[tokio::test]
+    async fn filters_multi_section_mixes_by_mix_or_section_name() {
+        let rate = 48_000;
+        let intro = sine(rate, 997.0, 1.0, 0.1);
+        let drop = sine(rate, 997.0, 1.0, 0.5);
+        let now = Instant::now();
+        let state = LiveAudioState::with_test_snapshots(vec![
+            LiveSnapshot {
+                label: "Intro".into(),
+                is_mix: true,
+                section: Some("Intro".into()),
+                start_beat: Some(0.0),
+                end_beat: Some(8.0),
+                beats_per_bar: Some(4.0),
+                rate,
+                channels: 2,
+                samples: interleave(&intro, &intro),
+                captured_at: now - std::time::Duration::from_secs(5),
+                muted_tracks: vec![],
+            },
+            LiveSnapshot {
+                label: "Drop".into(),
+                is_mix: true,
+                section: Some("Drop".into()),
+                start_beat: Some(64.0),
+                end_beat: Some(72.0),
+                beats_per_bar: Some(4.0),
+                rate,
+                channels: 2,
+                samples: interleave(&drop, &drop),
+                captured_at: now,
+                muted_tracks: vec![],
+            },
+        ]);
+
+        let all_mixes = execute(Some(&state), &json!({ "target": "mix" })).await;
+        assert_eq!(all_mixes.missing_reason, None, "{all_mixes:?}");
+        let mixes = all_mixes.value["mixes"].as_array().unwrap();
+        assert_eq!(mixes.len(), 2);
+        assert_eq!(mixes[0]["section"], "«Drop»");
+        assert_eq!(mixes[1]["section"], "«Intro»");
+        assert!(mixes[0]["lufs"].as_f64().unwrap() > mixes[1]["lufs"].as_f64().unwrap() + 12.0);
+
+        let drop_only = execute(Some(&state), &json!({ "target": "drop" })).await;
+        assert_eq!(drop_only.missing_reason, None, "{drop_only:?}");
+        let filtered = drop_only.value["mixes"].as_array().unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0]["section"], "«Drop»");
+        assert_eq!(filtered[0]["start_bar"], 17.0);
+        assert_eq!(filtered[0]["end_bar"], 19.0);
     }
 }

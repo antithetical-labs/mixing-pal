@@ -344,7 +344,7 @@ fn declared_tools() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "get_bounce",
-                "description": "Local audio analysis of the bounce file the producer attached to this set (only available when BOUNCE appears in context). Measures loudness (RMS, true peak, crest), 7-band spectral balance (sub <60 Hz, bass 60–250 Hz, low_mid, mid, upper_mid, presence, air), dominant 20–250 Hz low-end peak Hz/note, centroid, and stereo width (full-band and below 150 Hz), overall and aligned to SECTIONS locators. Pass section (name substring) or start_bar/end_bar (1-based, end exclusive) to inspect one slice. Reflects the mix at export time, not edits made after export.",
+                "description": "Local audio analysis of the bounce file the producer attached to this set (only available when BOUNCE appears in context). Measures loudness (ITU-R BS.1770 integrated LUFS, RMS, true peak, crest), 7-band spectral balance (sub <60 Hz, bass 60–250 Hz, low_mid, mid, upper_mid, presence, air), dominant 20–250 Hz low-end peak Hz/note, centroid, and stereo width (full-band and below 150 Hz), overall and aligned to SECTIONS locators. Pass section (name substring) or start_bar/end_bar (1-based, end exclusive) to inspect one slice. Reflects the mix at export time, not edits made after export.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -360,11 +360,11 @@ fn declared_tools() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "get_live_audio",
-                "description": "Local audio analysis of recent Ableton Live playback captured passively while Live Listening is on (only available when LIVE AUDIO appears in context). Returns loudness, 7-band spectrum, 20–250 Hz low_peak_hz/note, pitch, centroid_hz (brightness), and stereo width (full and below 150 Hz) for the latest mix playback and up to 3 recent soloed tracks (e.g. Bass, Drums). Pass optional target (\"mix\" or a track name substring) or omit/null for all captured takes. Reflects what played at capture time, not edits made after.",
+                "description": "Local audio analysis of recent Ableton Live playback captured passively while Live Listening is on (only available when LIVE AUDIO appears in context). Returns integrated LUFS, RMS, true peak, crest, silent_share, onsets_per_second, 7-band spectrum, 20–250 Hz low_peak_hz/note, pitch, centroid_hz (brightness), stereo width (full and below 150 Hz), and captured section/bar range for up to 4 recent section-tagged mix playbacks and up to 3 recent soloed tracks (e.g. Bass, Drums). Pass optional target (\"mix\", a section name substring like \"Drop\", or a soloed track name substring like \"Bass\") or omit/null for all captured takes. Reflects what played at capture time, not edits made after.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "target": { "type": "string", "description": "Optional \"mix\" or soloed track name substring (e.g. \"Bass\") to inspect only that capture." }
+                        "target": { "type": "string", "description": "Optional \"mix\", section name substring (e.g. \"Drop\"), or soloed track name substring (e.g. \"Bass\") to inspect only matching captures." }
                     },
                     "required": []
                 }
@@ -1138,10 +1138,9 @@ fn arrangement_payload(
     payload
 }
 
-/// The producer's locators as the SECTIONS line has them, in song order. `None` when the mirror
-/// holds no whole reply: a list cut to one datagram files a late placement under the wrong locator.
-fn locators(coalescer: &Mutex<Coalescer>) -> Option<Vec<(String, f64)>> {
-    let args = coalescer.lock().ok()?.lookup("/live/mixingpal/get/cue_points", &[])?.args;
+/// Parses a `/live/mixingpal/get/cue_points` reply into song-ordered `(name, beat)` pairs.
+/// Returns `None` when the list is missing or truncated to one datagram.
+pub(crate) fn parse_locators(args: &[serde_json::Value]) -> Option<Vec<(String, f64)>> {
     let (total, pairs) = args.split_first()?;
     let mut locators = pairs
         .chunks(2)
@@ -1155,6 +1154,13 @@ fn locators(coalescer: &Mutex<Coalescer>) -> Option<Vec<(String, f64)>> {
     }
     locators.sort_by(|a, b| a.1.total_cmp(&b.1));
     Some(locators)
+}
+
+/// The producer's locators as the SECTIONS line has them, in song order. `None` when the mirror
+/// holds no whole reply: a list cut to one datagram files a late placement under the wrong locator.
+fn locators(coalescer: &Mutex<Coalescer>) -> Option<Vec<(String, f64)>> {
+    let args = coalescer.lock().ok()?.lookup("/live/mixingpal/get/cue_points", &[])?.args;
+    parse_locators(&args)
 }
 
 /// Gives each placement the fenced names of the sections it overlaps, in song

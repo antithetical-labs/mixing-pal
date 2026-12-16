@@ -339,9 +339,18 @@ describe("the focus line", () => {
 
     const withCaptures = buildContext(focused, "dark garage", [], [], 0, null, {
       enabled: true,
-      captures: ["Mix", "Bass", "Drums"],
+      captures: ["Mix (Drop)", "Mix (Intro)", "Bass", "Drums"],
       permission_needed: false,
     });
-    expect(withCaptures).toContain("LIVE AUDIO  listening (captured: Mix, «Bass», «Drums»)");
+    expect(withCaptures).toContain(
+      "LIVE AUDIO  listening (captured: Mix («Drop»), Mix («Intro»), «Bass», «Drums»)",
+    );
+
+    const withPlainMix = buildContext(focused, "dark garage", [], [], 0, null, {
+      enabled: true,
+      captures: ["Mix", "Bass"],
+      permission_needed: false,
+    });
+    expect(withPlainMix).toContain("LIVE AUDIO  listening (captured: Mix, «Bass»)");
   });
 });

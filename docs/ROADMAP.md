@@ -1,6 +1,6 @@
 # Roadmap
 
-Date: 2026-12-14
+Date: 2026-12-16
 
 What ships next and why, in one place. This file is the whole of the
 project's planning record; the design documents that used to sit beside it
@@ -25,14 +25,15 @@ producers run the pilot on them.
 
 ## Where we are
 
-App 0.2.16, wire version 17. Shipped:
+App 0.2.17, wire version 17. Shipped:
 
 - The set mirror over OSC, a vendored AbletonOSC fork, and a connector the app
   installs itself.
-- Chat with thirteen read tools: track detail, clips, clip notes, arrangement,
+- Chat with fifteen read tools: track detail, clips, clip notes, arrangement,
   arrangement notes, device chains, device params (with `sidechain_source`),
-  rack contents, mixer, sample, selected clip, selected device, and track
-  overview.
+  rack contents, mixer, sample, selected clip, selected device, track
+  overview, local bounce spectral analysis (`get_bounce`), and optional passive
+  live audio listening (`get_live_audio`).
 - The product shell: pill and card, first run, the goal in its own labelled
   row, the connection named beside its dot, a card that drags from anywhere,
   one nudge rule (unnamed tracks), the thread view, starter questions built
@@ -368,16 +369,23 @@ Ordered. Each item says what, why, size, and what it waits on.
        Rust) and `get_bounce` (aligned to Live's tempo and `SECTIONS` locators,
        or sliced by `section` / `start_bar` / `end_bar`).
     2. **Live audio tap (Slice B — prioritized ahead of frozen tracks).** Built
-       2026-12-14. Passive macOS 14.2+ CoreAudio Process Tap (`CATapUnmuted`,
-       `com.ableton.live` only, `NSAudioCaptureUsageDescription`) feeding a
-       lock-free ring buffer and solo-aware in-memory store (`mix` + up to 3
-       recent soloed tracks, tagged from Live's OSC mirror). Exposed via a
-       quiet `Listen` toggle in the header and `get_live_audio`, plus concrete
-       non-jargon sound-selection coaching in `SYSTEM_PROMPT`.
-    3. **Frozen-track analysis (Slice C).** Spike on Live 12 how frozen
-       MIDI/audio tracks map to `Samples/Processed/Freeze/` for producers who
-       want multi-track post-FX comparison without soloing each track or on
-       older macOS versions (< 14.2).
+       2026-12-14 (#98), hardened 2026-12-16. Passive macOS 14.2+ CoreAudio
+       Process Tap (`CATapUnmuted`, `com.ableton.live` only,
+       `NSAudioCaptureUsageDescription`) feeding a lock-free ring buffer and
+       section- and solo-aware in-memory store (up to 4 section-tagged mix
+       captures + up to 3 recent soloed tracks, tagged with section and bar
+       range from Live's OSC mirror with zero extra OSC traffic, plus a
+       confirmation/staging guard so the 2 s `TrackState` poll never bleeds
+       solo toggles across slots). Shared ITU-R BS.1770-4 integrated `lufs`
+       lives in `analysis/levels.rs` for both `get_live_audio` and `get_bounce`
+       (and Item 22 references), alongside `onsets_per_second` and
+       `silent_share`. Exposed via a quiet `Listen` toggle in the header and
+       `get_live_audio`, plus concrete non-jargon sound-selection coaching in
+       `SYSTEM_PROMPT`.
+    3. **Frozen-track analysis (Slice C — deferred behind Item 22).** Spike on
+       Live 12 how frozen MIDI/audio tracks map to `Samples/Processed/Freeze/`
+       only if pilot feedback shows demand from producers on macOS < 14.2 or
+       without System Audio Recording permission.
 
 22. **Reference track library.** Waits on item 21. A separate view where the
     producer keeps a local library of analyzed reference tracks and pulls one

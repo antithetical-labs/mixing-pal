@@ -1296,8 +1296,9 @@ mod tests {
             rate: 44_100, channels: 2, seconds: 599.99,
             levels: LevelStats {
                 sample_peak_dbfs: vec![Ok(-0.12), Ok(-0.34)], true_peak_dbfs: Ok(0.27), full_scale_samples: 123_456,
-                rms_dbfs: Ok(-14.23), crest_db: Ok(14.11), silent_share: 0.123, leading_silence_ms: Ok(1234.0),
+                rms_dbfs: Ok(-14.23), lufs: Ok(-13.8), crest_db: Ok(14.11), silent_share: 0.123, leading_silence_ms: Ok(1234.0),
                 attack_ms: Some(12), tail: Some(Tail::AtLeast(4567)), segment_rms_dbfs: vec![Ok(-14.25); segments],
+                segment_lufs: vec![Ok(-13.9); segments],
             },
             spectrum: SpectrumStats {
                 band_shares: Ok([0.123; 7]), low_peak_hz: Ok(55.0), centroid_hz: Ok(1834.6), onsets: 1,

@@ -156,6 +156,7 @@ impl Block {
 fn overall_json(stats: &Stats) -> Value {
     let mut b = Block::default();
     let l = &stats.levels;
+    b.set("lufs", l.lufs, r1);
     b.set("rms_dbfs", l.rms_dbfs, r1);
     b.set("true_peak_dbfs", l.true_peak_dbfs, r1);
     b.set("crest_db", l.crest_db, r1);
@@ -203,6 +204,9 @@ fn section_json(
     }
     let frames = spec.stream.1.saturating_sub(spec.stream.0);
     b.put("seconds", json!(r2(frames as f64 / f64::from(stats.rate))));
+    if let Some(&lufs) = stats.levels.segment_lufs.get(idx) {
+        b.set("lufs", lufs, r1);
+    }
     if let Some(&rms) = stats.levels.segment_rms_dbfs.get(idx) {
         b.set("rms_dbfs", rms, r1);
     }
@@ -538,6 +542,9 @@ mod tests {
         assert_eq!(sections[0]["name"], "«Intro»");
         assert_eq!(sections[0]["start_bar"], 1.0);
         assert_eq!(sections[0]["end_bar"], 3.0);
+        assert!(v["overall"]["lufs"].as_f64().is_some(), "{}", v["overall"]);
+        assert!(sections[0]["lufs"].as_f64().is_some(), "{}", sections[0]);
+        assert!(sections[1]["lufs"].as_f64().is_some(), "{}", sections[1]);
         assert!(sections[0]["band_shares"]["sub"].as_f64().unwrap() > 0.85, "{}", sections[0]);
         assert!((sections[0]["low_peak_hz"]["hz"].as_f64().unwrap() - 55.0).abs() < 1.5, "{}", sections[0]);
         assert!(sections[0]["below_150_hz_correlation"].as_f64().unwrap() > 0.98, "{}", sections[0]);

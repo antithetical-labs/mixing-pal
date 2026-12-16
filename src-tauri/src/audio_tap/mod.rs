@@ -196,11 +196,11 @@ impl LiveAudioState {
         }
     }
 
-    pub fn snapshots(&self) -> (Option<LiveSnapshot>, Vec<LiveSnapshot>) {
+    pub fn snapshots(&self) -> (Vec<LiveSnapshot>, Vec<LiveSnapshot>) {
         self.store
             .lock()
-            .map(|s| (s.mix_snapshot(), s.solo_snapshots()))
-            .unwrap_or((None, Vec::new()))
+            .map(|s| (s.mix_snapshots(), s.solo_snapshots()))
+            .unwrap_or((Vec::new(), Vec::new()))
     }
 
     pub fn permission_needed(&self) -> bool {
@@ -303,23 +303,40 @@ impl LiveAudioState {
     }
 }
 
-/// Reads `is_playing`, soloed track names, and muted track names out of the
+/// Returns the locator section covering `beat` (snapped to sixteenths, matching
+/// `SECTIONS` and `add_sections`), or `None` if `beat` precedes the first locator.
+fn section_for_beat(locators: &[(String, f64)], beat: f64) -> Option<String> {
+    let snap = |b: f64| (b * 4.0).round();
+    let b = snap(beat);
+    locators
+        .iter()
+        .rev()
+        .find(|(_, start)| snap(*start) <= b)
+        .map(|(name, _)| name.clone())
+}
+
+/// Reads `is_playing`, soloed/muted track names, playhead beat, active section,
+/// time signature, and the latest complete `TrackState` timestamp out of the
 /// OSC mirror without sending any OSC traffic.
 pub fn capture_context_from_mirror(coalescer: &Arc<Mutex<Coalescer>>) -> CaptureContext {
     let Ok(mirror) = coalescer.lock() else {
         return CaptureContext::default();
     };
-    let is_playing = mirror
-        .lookup("/live/song/get/is_playing", &[])
+    let is_playing_entry = mirror.lookup("/live/song/get/is_playing", &[]);
+    let is_playing = is_playing_entry
+        .as_ref()
         .and_then(|r| r.args.first().map(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1)))
         .unwrap_or(false);
-    let num_tracks = mirror
-        .lookup("/live/song/get/num_tracks", &[])
+    let num_tracks_entry = mirror.lookup("/live/song/get/num_tracks", &[]);
+    let num_tracks = num_tracks_entry
+        .as_ref()
         .and_then(|r| r.args.first().and_then(|v| v.as_u64()))
         .unwrap_or(0) as usize;
 
     let mut solo_tracks = Vec::new();
     let mut muted_tracks = Vec::new();
+    let mut oldest_solo_at: Option<Instant> = None;
+    let mut all_tracks_observed = num_tracks > 0;
     for i in 0..num_tracks {
         let key = [serde_json::json!(i)];
         let name = mirror
@@ -331,8 +348,16 @@ pub fn capture_context_from_mirror(coalescer: &Arc<Mutex<Coalescer>>) -> Capture
         } else {
             name
         };
-        let solo = mirror
-            .lookup("/live/track/get/solo", &key)
+        let solo_entry = mirror.lookup("/live/track/get/solo", &key);
+        if let Some(ref entry) = solo_entry {
+            oldest_solo_at = Some(match oldest_solo_at {
+                Some(prev) => prev.min(entry.observed_at),
+                None => entry.observed_at,
+            });
+        } else {
+            all_tracks_observed = false;
+        }
+        let solo = solo_entry
             .and_then(|r| r.args.get(1).map(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1)))
             .unwrap_or(false);
         let mute = mirror
@@ -346,10 +371,49 @@ pub fn capture_context_from_mirror(coalescer: &Arc<Mutex<Coalescer>>) -> Capture
             muted_tracks.push(label);
         }
     }
+    let track_state_at = if num_tracks == 0 {
+        num_tracks_entry.map(|r| r.observed_at)
+    } else if all_tracks_observed {
+        oldest_solo_at
+    } else {
+        None
+    };
+
+    let beat = if is_playing {
+        let play_at = is_playing_entry.as_ref().map(|r| r.observed_at);
+        mirror
+            .lookup("/live/song/get/beat", &[])
+            .filter(|r| play_at.is_none_or(|p| r.observed_at >= p))
+            .and_then(|r| r.args.first().and_then(|v| v.as_f64()))
+            .filter(|b| b.is_finite() && *b >= 0.0)
+    } else {
+        None
+    };
+    let beats_per_bar = match (
+        mirror
+            .lookup("/live/song/get/signature_numerator", &[])
+            .and_then(|r| r.args.first().and_then(|v| v.as_i64())),
+        mirror
+            .lookup("/live/song/get/signature_denominator", &[])
+            .and_then(|r| r.args.first().and_then(|v| v.as_i64())),
+    ) {
+        (Some(num), Some(den)) if num > 0 && den > 0 => Some((num as f64) * 4.0 / (den as f64)),
+        _ => None,
+    };
+    let section = beat.and_then(|b| {
+        let args = mirror.lookup("/live/mixingpal/get/cue_points", &[])?.args;
+        let locs = crate::tools::parse_locators(&args)?;
+        section_for_beat(&locs, b)
+    });
+
     CaptureContext {
         is_playing,
         solo_tracks,
         muted_tracks,
+        beat,
+        section,
+        beats_per_bar,
+        track_state_at,
     }
 }
 
@@ -373,4 +437,73 @@ pub fn spawn_drainer(state: Arc<LiveAudioState>, coalescer: Arc<Mutex<Coalescer>
             state.drain_with_context(&ctx, Instant::now());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::deltas::Delta;
+    use serde_json::json;
+
+    #[test]
+    fn mirror_context_resolves_section_beat_signature_and_track_state_timestamp() {
+        let mut c = Coalescer::new();
+        for (addr, args) in [
+            ("/live/song/get/is_playing", vec![json!(true)]),
+            ("/live/song/get/num_tracks", vec![json!(2)]),
+            ("/live/track/get/name", vec![json!(0), json!("Drums")]),
+            ("/live/track/get/solo", vec![json!(0), json!(false)]),
+            ("/live/track/get/mute", vec![json!(0), json!(false)]),
+            ("/live/track/get/name", vec![json!(1), json!("Bass")]),
+            ("/live/track/get/solo", vec![json!(1), json!(true)]),
+            ("/live/track/get/mute", vec![json!(1), json!(false)]),
+            ("/live/song/get/beat", vec![json!(68)]),
+            ("/live/song/get/signature_numerator", vec![json!(4)]),
+            ("/live/song/get/signature_denominator", vec![json!(4)]),
+            (
+                "/live/mixingpal/get/cue_points",
+                vec![json!(2), json!("Intro"), json!(0.0), json!("Drop"), json!(64.0)],
+            ),
+        ] {
+            c.observe_delta(Delta { addr: addr.into(), args });
+        }
+
+        let mirror = Arc::new(Mutex::new(c));
+        let ctx = capture_context_from_mirror(&mirror);
+        assert!(ctx.is_playing);
+        assert_eq!(ctx.solo_tracks, vec!["Bass"]);
+        assert_eq!(ctx.beat, Some(68.0));
+        assert_eq!(ctx.section.as_deref(), Some("Drop"));
+        assert_eq!(ctx.beats_per_bar, Some(4.0));
+        assert!(ctx.track_state_at.is_some());
+    }
+
+    #[test]
+    fn mirror_context_ignores_stale_beat_observed_before_play_started() {
+        let mut c = Coalescer::new();
+        c.observe_delta(Delta {
+            addr: "/live/mixingpal/get/cue_points".into(),
+            args: vec![json!(2), json!("Intro"), json!(0.0), json!("Drop"), json!(64.0)],
+        });
+        // Previous playback stopped at beat 71 (Drop).
+        c.observe_delta(Delta { addr: "/live/song/get/beat".into(), args: vec![json!(71)] });
+        // Ensure monotonic Instant advances before Play starts.
+        std::thread::sleep(Duration::from_millis(2));
+        c.observe_delta(Delta { addr: "/live/song/get/is_playing".into(), args: vec![json!(true)] });
+
+        let mirror = Arc::new(Mutex::new(c));
+        let ctx = capture_context_from_mirror(&mirror);
+        assert!(ctx.is_playing);
+        assert_eq!(ctx.beat, None);
+        assert_eq!(ctx.section, None);
+
+        // Once the post-play beat packet lands, beat and section populate.
+        mirror
+            .lock()
+            .unwrap()
+            .observe_delta(Delta { addr: "/live/song/get/beat".into(), args: vec![json!(0)] });
+        let ctx2 = capture_context_from_mirror(&mirror);
+        assert_eq!(ctx2.beat, Some(0.0));
+        assert_eq!(ctx2.section.as_deref(), Some("Intro"));
+    }
 }
