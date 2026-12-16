@@ -353,4 +353,13 @@ describe("the focus line", () => {
     });
     expect(withPlainMix).toContain("LIVE AUDIO  listening (captured: Mix, «Bass»)");
   });
+
+  it("includes a fenced REFERENCES line only when reference tracks are attached", () => {
+    expect(buildContext(focused, "dark garage")).not.toContain("REFERENCES  ");
+    const withRefs = buildContext(focused, "dark garage", [], [], 0, null, null, [
+      "Burial - Archangel",
+      "Bicep - Glue",
+    ]);
+    expect(withRefs).toContain("REFERENCES  «Burial - Archangel», «Bicep - Glue»");
+  });
 });

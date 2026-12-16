@@ -28,15 +28,15 @@ TRACKS  (4)
  3 «Bass» -5.0 dB
 ```
 
-When the model needs more, it calls one of fifteen read-only tools: track
+When the model needs more, it calls one of sixteen read-only tools: track
 detail, track overview, the mixer, clips, clip notes, the arrangement,
 arrangement notes, selected clip (with Drum Rack pad names), selected device,
 device chains, device parameters, rack contents, samples, local bounce spectral
-analysis, and optional passive live audio capture (macOS 14.2+ CoreAudio tap).
-All audio analysis runs locally on the producer's machine and sends only
-numeric measurements of loudness, pitch, 7-band spectrum, low-end peak Hz and
-stereo width. Audio files never leave the Mac, and the connector never writes
-to the set.
+analysis, optional passive live audio capture (macOS 14.2+ CoreAudio tap), and
+local reference track profiles. All audio analysis runs locally on the
+producer's machine and sends only numeric measurements of loudness (LUFS/RMS),
+pitch, 7-band spectrum, low-end peak Hz and stereo width. Audio files never
+leave the Mac, and the connector never writes to the set.
 
 ## How it fits together
 

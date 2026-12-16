@@ -29,11 +29,12 @@ App 0.2.17, wire version 17. Shipped:
 
 - The set mirror over OSC, a vendored AbletonOSC fork, and a connector the app
   installs itself.
-- Chat with fifteen read tools: track detail, clips, clip notes, arrangement,
+- Chat with sixteen read tools: track detail, clips, clip notes, arrangement,
   arrangement notes, device chains, device params (with `sidechain_source`),
   rack contents, mixer, sample, selected clip, selected device, track
-  overview, local bounce spectral analysis (`get_bounce`), and optional passive
-  live audio listening (`get_live_audio`).
+  overview, local bounce spectral analysis (`get_bounce`), optional passive
+  live audio listening (`get_live_audio`), and local reference track profiles
+  (`get_references`).
 - The product shell: pill and card, first run, the goal in its own labelled
   row, the connection named beside its dot, a card that drags from anywhere,
   one nudge rule (unnamed tracks), the thread view, starter questions built
@@ -387,13 +388,17 @@ Ordered. Each item says what, why, size, and what it waits on.
        only if pilot feedback shows demand from producers on macOS < 14.2 or
        without System Audio Recording permission.
 
-22. **Reference track library.** Waits on item 21. A separate view where the
-    producer keeps a local library of analyzed reference tracks and pulls one
-    or more into the current session for comparison. All audio stays on disk
-    and only compact local DSP profiles (7-band tonal balance, low-end peak,
-    `<150 Hz` stereo width, loudness/crest per section) enter a turn, so the
-    model can compare the producer's own rendered mix or live audio against
-    their chosen references without guessing from raw mixer knobs.
+22. **Reference track library.** Built 2026-12-17. Local library persisted in
+    `references/library.json` (up to 50 tracks; up to 3 active per set via
+    `Thread.reference_ids`). Importing analyzes the audio once locally via
+    `analysis::analyse` into a compact numeric profile (`overall`,
+    `loudest_section`, `quietest_section`, and `dynamic_contrast_lu` from
+    uniform 10–15 s windows) and discards the disk path. Accessible via a quiet
+    `Refs` / `Refs · N` chip in `SetRow` opening a separate `References` view
+    inside the card (keeping the conversation mounted), and exposed to the
+    model via `REFERENCES` in context and the 16th read-only tool
+    `get_references`. Deploy `proxy/` before shipping a desktop build that
+    advertises `get_references`.
 
 ## When the waitlist says go
 

@@ -20,6 +20,7 @@ import { waitingLabel } from "./waitingLabel";
 import { Exchange, begin, complete, fail } from "./thread";
 import { BounceView, clearBounce, loadThread, pickBounce, saveThread } from "../model/threads";
 import { LiveAudioStatus } from "../model/liveAudio";
+import { ReferenceSummary, setActiveReferences } from "../model/references";
 import { SWITCH_HOLD_MS, ThreadKey, carryNote, classify, historyFrom, keyFor, recapLine } from "./threadStore";
 import { Note, emptyNote, mergeNote, noteDelta } from "../notes/note";
 import { moveLabel } from "../notes/move";
@@ -247,11 +248,19 @@ export function Conversation({
   account,
   connected,
   liveAudio = null,
+  activeReferences = [],
+  refsSaveSeq = 0,
+  onOpenReferences,
+  onSyncActiveReferences,
   onOpenSettings,
 }: {
   connected: boolean;
   state: SetState;
   liveAudio?: LiveAudioStatus | null;
+  activeReferences?: ReferenceSummary[];
+  refsSaveSeq?: number;
+  onOpenReferences?: () => void;
+  onSyncActiveReferences?: (ids: string[]) => void;
   onTurnRunningChange: (running: boolean) => void;
   onAnswer: () => void;
   onReport?: (target: ReportTarget) => void;
@@ -300,6 +309,8 @@ export function Conversation({
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const outcomesRef = useRef<Outcome[]>([]);
   outcomesRef.current = outcomes;
+  const activeRefIdsRef = useRef<string[]>([]);
+  activeRefIdsRef.current = activeReferences.map((r) => r.id);
   // The check-in is opened by the producer coming back, not by the answer landing.
   // Its turn is fixed once open, so rating it does not close it before the heard step.
   const [checkin, setCheckin] = useState<string | null>(null);
@@ -354,7 +365,14 @@ export function Conversation({
         setLoadError(`Could not load this set's conversation: ${String(e)}`);
         return;
       }
-      if (cancelled) return;
+      if (cancelled) {
+        // loadThread already mutated Rust's ReferenceStore for `target`; restore
+        // the displayed set's active IDs so get_references stays on the open set.
+        if (keyRef.current !== null) {
+          void setActiveReferences(activeRefIdsRef.current).catch(() => {});
+        }
+        return;
+      }
       const restored = saved?.exchanges ?? [];
       const carried = key === null ? threadRef.current : [];
       const merged = [...restored, ...carried];
@@ -369,6 +387,9 @@ export function Conversation({
       goalRef.current = restoredGoal;
       setGoalDraft("");
       setBounce(saved?.bounce?.exists ? saved.bounce : null);
+      const restoredRefIds = saved?.reference_ids ?? [];
+      activeRefIdsRef.current = restoredRefIds;
+      onSyncActiveReferences?.(restoredRefIds);
       keyRef.current = target;
       setKey(target);
       setThread(merged);
@@ -391,7 +412,8 @@ export function Conversation({
 
   function persist(under: ThreadKey | null, exchanges: Exchange[], withNote: Note, withGoal = goalRef.current, rekeyFrom: ThreadKey | null = null) {
     if (under === null) return;
-    saveThread(under, exchanges, withNote, outcomesRef.current, withGoal, rekeyFrom).then(
+    const referenceIds = onSyncActiveReferences !== undefined ? activeRefIdsRef.current : undefined;
+    saveThread(under, exchanges, withNote, outcomesRef.current, withGoal, rekeyFrom, referenceIds).then(
       () => setSaveError(null),
       (e) => {
         console.error("failed to save the thread", e);
@@ -399,6 +421,11 @@ export function Conversation({
       },
     );
   }
+
+  useEffect(() => {
+    if (refsSaveSeq === 0 || operations.install || keyRef.current === null) return;
+    persist(keyRef.current, threadRef.current, noteRef.current);
+  }, [refsSaveSeq]);
 
   function changeNote(next: Note): boolean {
     if (operations.install) {
@@ -516,7 +543,7 @@ export function Conversation({
       ...history.slice(-MAX_HISTORY_MESSAGES),
       {
         role: "user",
-        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null, liveAudio)}\n\n---\n\n${asked}`,
+        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null, liveAudio, activeReferences.map((r) => r.name))}\n\n---\n\n${asked}`,
       },
     ];
     setHistory((h) => [
@@ -626,6 +653,8 @@ export function Conversation({
         onGoalChange={changeGoal}
         note={note}
         onNoteChange={changeNote}
+        referenceCount={activeReferences.length}
+        onOpenReferences={onOpenReferences}
       />
       <div
         ref={scrollBody}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ReportProblem } from "./ReportProblem";
 import { ReportTarget } from "../model/reports";
 import { UpdateNotice } from "./UpdateNotice";
@@ -15,6 +15,16 @@ import { Advanced } from "./Advanced";
 import { AccountState } from "../model/account";
 import { ExperienceState } from "../model/experience";
 import { LiveAudioStatus, getLiveAudioStatus, openAudioCaptureSettings, setLiveAudioEnabled } from "../model/liveAudio";
+import {
+  MAX_ACTIVE_REFERENCES,
+  ReferenceSummary,
+  deleteReference,
+  listReferences,
+  pickReference,
+  setActiveReferences,
+  updateReference,
+} from "../model/references";
+import { ReferencesPanel } from "./ReferencesPanel";
 import { AccountPanel } from "./AccountPanel";
 
 export function Card({
@@ -55,6 +65,79 @@ export function Card({
   const [report, setReport] = useState<(ReportTarget & { accountId: string; email: string }) | null>(null);
   const [liveAudio, setLiveAudio] = useState<LiveAudioStatus | null>(null);
   const [togglingLiveAudio, setTogglingLiveAudio] = useState(false);
+  const [references, setReferences] = useState<ReferenceSummary[]>([]);
+  const [activeRefIds, setActiveRefIds] = useState<string[]>([]);
+  const activeRefIdsRef = useRef<string[]>([]);
+  const [refsOpen, setRefsOpen] = useState(false);
+  const [refsSaveSeq, setRefsSaveSeq] = useState(0);
+  const [turnRunning, setTurnRunning] = useState(false);
+
+  function applyActiveRefIds(ids: string[]) {
+    activeRefIdsRef.current = ids;
+    setActiveRefIds(ids);
+  }
+
+  useEffect(() => {
+    if (settingsOpen) setRefsOpen(false);
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    listReferences().then(
+      (lib) => {
+        if (!cancelled && lib && Array.isArray(lib.tracks)) {
+          setReferences(lib.tracks);
+          applyActiveRefIds(Array.isArray(lib.active_ids) ? lib.active_ids : []);
+        }
+      },
+      () => {},
+    );
+    return () => { cancelled = true; };
+  }, [connected]);
+
+  async function handleAddReference() {
+    const added = await pickReference();
+    if (!added) return;
+    setReferences((prev) => [added, ...prev.filter((t) => t.id !== added.id)]);
+    const current = activeRefIdsRef.current;
+    if (current.length < MAX_ACTIVE_REFERENCES && !current.includes(added.id)) {
+      const next = [...current, added.id];
+      activeRefIdsRef.current = next;
+      const confirmed = await setActiveReferences(next);
+      applyActiveRefIds(confirmed);
+      setRefsSaveSeq((n) => n + 1);
+    }
+  }
+
+  async function handleToggleReference(id: string) {
+    const current = activeRefIdsRef.current;
+    const next = current.includes(id)
+      ? current.filter((x) => x !== id)
+      : [...current, id];
+    activeRefIdsRef.current = next;
+    const confirmed = await setActiveReferences(next);
+    applyActiveRefIds(confirmed);
+    setRefsSaveSeq((n) => n + 1);
+  }
+
+  async function handleUpdateReference(id: string, name: string, note: string) {
+    const updated = await updateReference(id, name, note);
+    setReferences((prev) => prev.map((t) => (t.id === id ? updated : t)));
+  }
+
+  async function handleDeleteReference(id: string) {
+    const wasActive = activeRefIdsRef.current.includes(id);
+    const nextActive = await deleteReference(id);
+    setReferences((prev) => prev.filter((t) => t.id !== id));
+    applyActiveRefIds(nextActive);
+    if (wasActive) setRefsSaveSeq((n) => n + 1);
+  }
+
+  const activeReferences = activeRefIds
+    .map((id) => references.find((t) => t.id === id))
+    .filter((t): t is ReferenceSummary => t !== undefined);
+
+  const subViewOpen = settingsOpen || refsOpen;
 
   useEffect(() => {
     let cancelled = false;
@@ -116,11 +199,11 @@ export function Card({
         connected={connected}
         onCollapse={onCollapse}
         showConnection={!needsAccount}
-        liveAudio={settingsOpen ? null : liveAudio}
+        liveAudio={subViewOpen ? null : liveAudio}
         togglingLiveAudio={togglingLiveAudio}
         onToggleLiveAudio={() => void toggleLiveAudio()}
       />
-      {!needsAccount && connected && !settingsOpen && liveAudio?.enabled && liveAudio.permission_needed && (
+      {!needsAccount && connected && !subViewOpen && liveAudio?.enabled && liveAudio.permission_needed && (
         <div className="card__audio-warn" role="status">
           <span>No audio signal from Live. Allow System Audio Recording.</span>
           <button type="button" className="card__audio-warn-action" onClick={() => void openAudioCaptureSettings()}>
@@ -129,18 +212,32 @@ export function Card({
         </div>
       )}
       {updates && onOpenSettings && <UpdateNotice view={updates.view}
-        visible={visible && !settingsOpen && !needsAccount && !activeReport} onReview={onOpenSettings} />}
+        visible={visible && !subViewOpen && !needsAccount && !activeReport} onReview={onOpenSettings} />}
       {activeReport && <ReportProblem key={activeReport.accountId} target={activeReport} accountId={activeReport.accountId}
         email={activeReport.email} onClose={() => setReport(null)} />}
-      {/* Settings replaces what is below the header, but hides it rather
-          than unmounting it: the conversation and any answer in flight live
-          in Conversation's state, the same reason App hides the card. */}
+      {/* Settings and References replace what is below the header, hiding the
+          main pane rather than unmounting it so the conversation and any answer
+          in flight stay intact. */}
       {settingsOpen && (
         <div className="card__settings">
           <Advanced state={state} onReport={openReport} updates={updates} account={account} experience={experience} scriptVersion={state.scriptVersion} onClose={onCloseSettings} />
         </div>
       )}
-      <div className={`card__main${settingsOpen ? " card__main--hidden" : ""}`}>
+      {!settingsOpen && refsOpen && (
+        <div className="card__settings">
+          <ReferencesPanel
+            tracks={references}
+            activeIds={activeRefIds}
+            busy={turnRunning}
+            onAdd={handleAddReference}
+            onToggleActive={handleToggleReference}
+            onUpdate={handleUpdateReference}
+            onDelete={handleDeleteReference}
+            onClose={() => setRefsOpen(false)}
+          />
+        </div>
+      )}
+      <div className={`card__main${subViewOpen ? " card__main--hidden" : ""}`}>
       {needsAccount && <div className="card__account card__account--solo"><AccountPanel account={account} /></div>}
       <div className={`card__session${needsAccount ? " card__session--hidden" : ""}`}>
       {!needsAccount && <Connection lastSeen={lastSeen} scriptVersion={state.scriptVersion} onShowSetup={onShowSetup} />}
@@ -156,7 +253,14 @@ export function Card({
           connected={connected}
           state={state}
           liveAudio={liveAudio}
-          onTurnRunningChange={onTurnRunningChange}
+          activeReferences={activeReferences}
+          refsSaveSeq={refsSaveSeq}
+          onOpenReferences={() => setRefsOpen(true)}
+          onSyncActiveReferences={applyActiveRefIds}
+          onTurnRunningChange={(running) => {
+            setTurnRunning(running);
+            onTurnRunningChange(running);
+          }}
           onAnswer={onAnswer}
         />
       </div>

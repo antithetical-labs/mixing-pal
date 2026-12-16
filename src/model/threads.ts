@@ -20,6 +20,7 @@ export interface SavedThread {
   next_bullet: number;
   outcomes: Outcome[];
   bounce?: BounceView | null;
+  reference_ids?: string[];
 }
 
 export function loadThread(key: ThreadKey): Promise<SavedThread | null> {
@@ -43,14 +44,22 @@ export async function flushThreadSaves(): Promise<void> {
   for (const write of [...retry.values()]) await write();
 }
 
-export function saveThread(key: ThreadKey, exchanges: Exchange[], note: Note, outcomes: Outcome[], goal: string | null, rekeyFrom: ThreadKey | null = null): Promise<void> {
+export function saveThread(
+  key: ThreadKey,
+  exchanges: Exchange[],
+  note: Note,
+  outcomes: Outcome[],
+  goal: string | null,
+  rekeyFrom: ThreadKey | null = null,
+  referenceIds?: string[],
+): Promise<void> {
   if (writesLocked) return Promise.reject(new Error("Mixing Pal is preparing to restart."));
   // Only the caller knows when the displayed thread adopts a new ID.
   // A shared path alone cannot distinguish it from another indexed thread.
   if (rekeyFrom) retry.delete(rekeyFrom.id);
   const id = key.id;
   const write = (): Promise<void> => {
-    const request = invoke<void>("save_thread", {
+    const payload: Record<string, unknown> = {
       setId: key.id,
       setPath: key.path,
       exchanges,
@@ -58,7 +67,9 @@ export function saveThread(key: ThreadKey, exchanges: Exchange[], note: Note, ou
       note: note.bullets,
       nextBullet: note.next,
       outcomes,
-    });
+    };
+    if (referenceIds !== undefined) payload.referenceIds = referenceIds;
+    const request = invoke<void>("save_thread", payload);
     pending.add(request);
     retry.set(id, write);
     void request.then(() => {

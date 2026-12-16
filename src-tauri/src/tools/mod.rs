@@ -9,6 +9,7 @@ pub mod live_audio;
 pub mod mixer;
 pub mod path;
 pub mod rack_contents;
+pub mod references;
 pub mod sample;
 pub mod track_detail;
 
@@ -365,6 +366,20 @@ fn declared_tools() -> serde_json::Value {
                     "type": "object",
                     "properties": {
                         "target": { "type": "string", "description": "Optional \"mix\", section name substring (e.g. \"Drop\"), or soloed track name substring (e.g. \"Bass\") to inspect only matching captures." }
+                    },
+                    "required": []
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_references",
+                "description": "Compact local DSP profiles of the reference tracks the producer attached to this set (only available when REFERENCES appears in context). Returns overall loudness (ITU-R BS.1770 integrated LUFS, RMS, true peak, crest), 7-band spectrum, 20–250 Hz low_peak_hz/note, centroid_hz, onsets_per_second, stereo width (full and below 150 Hz), plus loudest_section (drop/peak), quietest_section (breakdown), and dynamic_contrast_lu. Pass optional name substring or omit/null for all attached references.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "description": "Optional reference track name or note substring to inspect one reference." }
                     },
                     "required": []
                 }
@@ -2356,10 +2371,22 @@ pub async fn execute_with_bounce(
     execute_with_audio(ctx, attachment, None, name, args).await
 }
 
+#[cfg(any(test, feature = "evals"))]
 pub async fn execute_with_audio(
     ctx: &ToolContext,
     attachment: Option<&bounce::BounceAttachment>,
     live_audio: Option<&crate::audio_tap::LiveAudioState>,
+    name: &str,
+    args: &serde_json::Value,
+) -> ToolResult {
+    execute_with_context(ctx, attachment, live_audio, None, name, args).await
+}
+
+pub async fn execute_with_context(
+    ctx: &ToolContext,
+    attachment: Option<&bounce::BounceAttachment>,
+    live_audio: Option<&crate::audio_tap::LiveAudioState>,
+    references: Option<&crate::references::ReferenceStore>,
     name: &str,
     args: &serde_json::Value,
 ) -> ToolResult {
@@ -3096,6 +3123,7 @@ pub async fn execute_with_audio(
             bounce::execute(attachment, tempo, sig, locs.as_deref(), args).await
         }
         "get_live_audio" => live_audio::execute(live_audio, args).await,
+        "get_references" => references::execute(references, args),
         _ => ToolResult::missing("unknown_tool"),
     }
 }

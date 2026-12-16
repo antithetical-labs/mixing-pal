@@ -15,6 +15,7 @@
     "get_selected_device",
     "get_track_overview",
     "get_bounce",
-    "get_live_audio"
+    "get_live_audio",
+    "get_references"
   ]
 }
