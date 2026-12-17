@@ -184,6 +184,16 @@ pub fn set_window_mode(
     Ok(())
 }
 
+/// Brings the main window to the front when setup transitions to Connected
+/// while the producer is in Ableton Live's Settings window.
+#[tauri::command]
+pub fn focus_window(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "no main window".to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

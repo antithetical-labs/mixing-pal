@@ -766,6 +766,13 @@ impl LiveAudioStore {
             && self.playing_zero_samples >= PERMISSION_MIN_SAMPLES
     }
 
+    /// Whether the current tap has ever delivered a non-zero audio sample.
+    /// Used on retry to drop a tap that has only seen silence (even if Live's
+    /// transport was stopped before granting System Audio Recording).
+    pub fn seen_any_nonzero(&self) -> bool {
+        self.seen_any_nonzero
+    }
+
     pub fn mix_snapshots(&self) -> Vec<LiveSnapshot> {
         let mut out: Vec<LiveSnapshot> = self.mixes.iter().filter_map(Slot::to_snapshot).collect();
         out.sort_by(|a, b| b.captured_at.cmp(&a.captured_at));

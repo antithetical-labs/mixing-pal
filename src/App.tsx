@@ -9,7 +9,8 @@ import { Card } from "./ui/Card";
 import { Pill } from "./ui/Pill";
 import { pillState } from "./ui/pillState";
 import { CARD_MAX_HEIGHT, MODE_GEOMETRY, ModeEvent, WindowMode, nextMode, geometryApply, Measured } from "./ui/windowMode";
-import { STALE_MS } from "./ui/Connection";
+import { STALE_MS, ConnectionStatus } from "./ui/Connection";
+import { getLiveAudioStatus } from "./model/liveAudio";
 import { unnamedTracks } from "./rules/unnamedTracks";
 import { EMPTY_NUDGE_STATE, dismiss, offer } from "./rules/nudges";
 import wireVersion from "../shared/wire-version.json";
@@ -106,8 +107,14 @@ export default function App() {
   const panelVisible = panelOpen && !settingsOpen && connected && canShowPanel;
 
   const [folder, setFolder] = useState("");
+  const [userLibrary, setUserLibrary] = useState<string | null>(null);
   const [connectorInstalled, setConnectorInstalled] = useState<boolean | null>(null);
   const [liveRunning, setLiveRunning] = useState(false);
+  const liveRunningRef = useRef(false);
+  liveRunningRef.current = liveRunning;
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | null>(null);
+  const [liveAudioSupported, setLiveAudioSupported] = useState(true);
+  const [everConnected, setEverConnected] = useState(false);
   const [setupDone, setSetupDone] = useState(loadSetupDone);
   // Set only when the producer asks for a setup screen from a banner. The window
   // then opens on that screen whatever the derivation thinks, and clearing
@@ -116,28 +123,51 @@ export default function App() {
   const [forcedStep, setForcedStep] = useState<SetupStep | null>(null);
 
   const refreshConnector = useCallback(() => {
-    invoke<{ folder: string; installed: boolean }>("connector_status")
+    invoke<{ folder: string; installed: boolean; user_library?: string | null }>("connector_status")
       .then((s) => {
         setFolder(s.folder);
         setConnectorInstalled(s.installed);
+        setUserLibrary(s.user_library ?? null);
       })
       .catch((err) => console.error("failed to read connector status", err));
   }, []);
 
   useEffect(refreshConnector, [refreshConnector]);
 
+  useEffect(() => {
+    invoke<ConnectionStatus>("connection_status")
+      .then(setConnectionStatus)
+      .catch(() => {});
+    getLiveAudioStatus()
+      .then((s) => {
+        if (s && typeof s.supported === "boolean") setLiveAudioSupported(s.supported);
+      })
+      .catch(() => {});
+  }, []);
+
   // A version mismatch means the app updated and the part inside Live did
   // not, and reinstalling is the fix -- the same fix as a missing
   // connector, so it is the same step.
   const connectorCurrent =
     state.scriptVersion === null || state.scriptVersion === wireVersion.version;
+  const connectorCurrentRef = useRef(connectorCurrent);
+  connectorCurrentRef.current = connectorCurrent;
+  const deltasArriving = wireReady(connected, state.scriptVersion, wireVersion.version);
+
+  useEffect(() => {
+    if (deltasArriving) {
+      setEverConnected(true);
+      setWireCopied(false);
+    }
+  }, [deltasArriving]);
 
   const facts: SetupFacts = {
     connectorInstalled: connectorInstalled ?? true,
     connectorCurrent,
     connectorCopied: wireCopied,
     liveRunning,
-    deltasArriving: wireReady(connected, state.scriptVersion, wireVersion.version),
+    deltasArriving,
+    everConnected,
     hasAccount: account.view != null && !["signed_out", "invitation_required"].includes(account.view.access),
     hasAccess: account.view?.access === "active" || account.view?.access === "development",
     experienceChosen: experience.experience != null,
@@ -146,6 +176,17 @@ export default function App() {
   const setupNeeded = needsSetup({ connectorInstalled, connectorCurrent, setupDone });
   const setupOpen = setupNeeded || forcedStep !== null;
   const step = forcedStep ?? currentStep(facts);
+
+  // Bring the setup window forward when Live connects while the producer is
+  // inside Live's Settings window.
+  const prevStepRef = useRef<SetupStep>(step);
+  useEffect(() => {
+    const prev = prevStepRef.current;
+    prevStepRef.current = step;
+    if (setupOpen && step === "connected" && (prev === "open_live" || prev === "control_surface")) {
+      invoke("focus_window").catch(() => {});
+    }
+  }, [setupOpen, step]);
 
   // What is actually on screen. `mode` is the state machine's answer and
   // setup is not one of its events, so the two are reconciled here rather
@@ -178,7 +219,16 @@ export default function App() {
   useEffect(() => {
     if (!setupOpen) return;
     const poll = () => {
-      invoke<boolean>("live_is_running").then(setLiveRunning).catch(() => setLiveRunning(false));
+      invoke<boolean>("live_is_running")
+        .then((running) => {
+          setLiveRunning(running);
+          // Once Live quits after a fresh install, clear the restart wait so
+          // reopening Live moves to the Control Surface instructions. Keep it
+          // set while a version-mismatch upgrade is still waiting for the new
+          // script to report in.
+          if (!running && connectorCurrentRef.current) setWireCopied(false);
+        })
+        .catch(() => setLiveRunning(false));
       refreshConnector();
     };
     poll();
@@ -317,16 +367,22 @@ export default function App() {
           experience={experience}
           step={step}
           folder={folder}
+          userLibrary={userLibrary}
+          liveRunning={liveRunning}
+          restartingLive={wireCopied}
+          connectionStatus={connectionStatus}
+          liveAudioSupported={liveAudioSupported}
           trackCount={trackNames.length}
           trackNames={trackNames}
           onFactsChanged={() => {
             refreshConnector();
-            setWireCopied(connectorInstalled === true);
+            setWireCopied(liveRunningRef.current || !connectorCurrentRef.current);
             // The producer came here from a banner to reinstall. The install is
             // done, so the force is spent -- otherwise this screen would
             // be the only thing they could ever see again.
             setForcedStep(null);
           }}
+          onChangeLibrary={() => setForcedStep("install")}
           onExit={forcedStep !== null ? () => setForcedStep(null) : undefined}
         />
       )}

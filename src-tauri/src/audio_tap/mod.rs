@@ -160,6 +160,18 @@ impl LiveAudioState {
             return self.status();
         }
 
+        // If the previous tap has never delivered a non-zero sample (for
+        // example because macOS System Audio Recording was denied, even if
+        // Live's transport was stopped before granting access), drop it so a
+        // newly granted permission takes effect without restarting Live.
+        let never_heard = self
+            .store
+            .lock()
+            .map(|s| !s.seen_any_nonzero())
+            .unwrap_or(true);
+        if never_heard {
+            self.stop_tap();
+        }
         if let Ok(mut store) = self.store.lock() {
             store.reset_permission_probe();
         }

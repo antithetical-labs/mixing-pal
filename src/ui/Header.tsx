@@ -63,12 +63,12 @@ export function Header({
   const listenLabel = !liveAudio?.enabled
     ? "Listen"
     : liveAudio.permission_needed
-      ? "Audio access"
+      ? "Can't hear Live"
       : "Listening";
   const listenTitle = !liveAudio?.enabled
-    ? "Listen locally to Ableton Live while playing"
+    ? "Let Mixing Pal hear what Live plays. Audio stays on this Mac."
     : liveAudio.permission_needed
-      ? "No audio signal from Live. Click to stop listening, or open System Settings below."
+      ? "I hear nothing from Live. Click to stop listening, or press Play / allow System Audio Recording."
       : liveAudio.captures.length > 0
         ? `Listening to Live (heard: ${liveAudio.captures.join(", ")}). Click to stop.`
         : "Listening to Live. Press Play in Live to capture audio. Click to stop.";
