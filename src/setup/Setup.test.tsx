@@ -47,8 +47,9 @@ function render(
 
 describe("setup", () => {
   it.each([
-    ["account", "Step 1 of 3"], ["install", "Step 2 of 3"], ["open_live", "Step 2 of 3"],
-    ["control_surface", "Step 2 of 3"], ["connected", "Step 3 of 3"], ["plan", "Step 4 of 4"],
+    ["install", "Step 1 of 3"], ["open_live", "Step 1 of 3"],
+    ["control_surface", "Step 1 of 3"], ["connected", "Step 2 of 3"],
+    ["account", "Step 3 of 3"], ["plan", "Step 4 of 4"],
   ] as const)("labels %s as %s", (step, label) => {
     const access = step === "account" ? "signed_out" : step === "plan" ? "plan_required" : "active";
     expect(render(step, { access })).toContain(`>${label}</div>`);
@@ -62,8 +63,8 @@ describe("setup", () => {
     expect(html).not.toContain("Delete account");
   });
 
-  it("counts the invite code as part of step 1", () => {
-    expect(render("account", { access: "invitation_required" })).toContain(">Step 1 of 3</div>");
+  it("counts the invite code as part of step 3", () => {
+    expect(render("account", { access: "invitation_required" })).toContain(">Step 3 of 3</div>");
   });
 
   it("draws three ticks on first-run steps and four when picking a plan", () => {
@@ -86,10 +87,10 @@ describe("setup", () => {
     expect(html).toContain("How do you work in Live?");
   });
 
-  it("shows an honest 4-step total from step 2 when the account needs a plan or lapsed", () => {
+  it("shows an honest 4-step total from step 1 when the signed-in account needs a plan or lapsed", () => {
     for (const access of ["plan_required", "expired", "revoked"] as const) {
-      expect(render("install", { access })).toContain(">Step 2 of 4</div>");
-      expect(render("connected", { access })).toContain(">Step 3 of 4</div>");
+      expect(render("install", { access })).toContain(">Step 1 of 4</div>");
+      expect(render("connected", { access })).toContain(">Step 2 of 4</div>");
       expect(render("install", { access }).match(/class="setup__tick/g)).toHaveLength(4);
     }
   });
@@ -130,7 +131,7 @@ describe("setup", () => {
 
   it("uses the new copy on every screen it changed", () => {
     expect(render("account", { access: "signed_out" })).toContain("A mentor for the track you&#x27;re writing.");
-    expect(render("account", { access: "signed_out" })).toContain("Sign in with your email.");
+    expect(render("account", { access: "signed_out" })).toContain("Sign in with your email — new accounts get a 7-day free trial, no card required.");
     expect(render("account", { access: "invitation_required" })).toContain("Enter the invite code from your email.");
     expect(render("install")).toContain("Add Mixing Pal to Live.");
     expect(render("install")).toContain(">Install the connector</button>");

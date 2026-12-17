@@ -128,7 +128,15 @@ export function AccountPanel({ account, onboarding = false }: { account: Account
       <h2 id={`${id}-title`} className="account__title">{signingIn ? "A mentor for the track you're writing."
         : view?.access === "plan_required" && !unpaid ? "Choose your plan" : "Account"}</h2>
       {view?.access === "revoked" && <div className="account__group"><p>Your access was revoked. Contact Mixing Pal.</p></div>}
-      {signingIn && <p className="account__subtitle">{open ? "Sign in with your email." : "Sign in with the email your invite came to."}</p>}
+      {signingIn && (
+        <p className="account__subtitle">
+          {open
+            ? onboarding
+              ? "Sign in with your email — new accounts get a 7-day free trial, no card required."
+              : "Sign in with your email."
+            : "Sign in with the email your invite came to."}
+        </p>
+      )}
       {problem && <p id={`${id}-error`} className="account__error" role="alert">{problem}</p>}
       {view === null && <>
         <p>{problem ? "Your account could not be reached." : "Checking your account…"}</p>

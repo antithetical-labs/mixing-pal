@@ -313,88 +313,6 @@
   }
 }
 
-.card__session-goal {
-  flex: none;
-}
-
-.card__session-goal form {
-  padding: var(--space-4);
-}
-
-.card__session-goal h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.card__session-goal p {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  margin: var(--space-1) 0 var(--space-4);
-}
-
-.card__session-goal-label {
-  display: block;
-  margin-bottom: var(--space-1-5);
-}
-
-.card__session-goal-actions {
-  display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.card__session-goal-actions button {
-  min-height: var(--touch-target);
-  border: 0;
-  border-radius: var(--radius-control);
-  padding: 0 var(--space-4);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.card__session-goal-actions button[type="submit"] {
-  width: 100%;
-  background: var(--accent);
-  color: var(--surface);
-  font-weight: 600;
-}
-
-.card__session-goal-actions button:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.card__session-goal-actions button[type="submit"]:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--surface);
-}
-
-.card__session-goal-actions button:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.card__session-goal-actions button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.card__session-goal-actions button[type="submit"]:disabled {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--text-faint);
-  opacity: 1;
-}
-
-.card__session-goal :is(input, button):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 /* One focus ring for the whole card. There were three recipes and two
    bare outline: none; a keyboard user met a different sign, or none, on
    every second control. The accent is spent here on purpose: focus is one
@@ -404,6 +322,7 @@
 .card__panel-toggle:focus-visible,
 .card__audio-primer-go:focus-visible,
 .card__audio-warn-action:focus-visible,
+.card__empty-listen:focus-visible,
 .card__chevron:focus-visible,
 .card__dismiss:focus-visible,
 .card__example:focus-visible,
@@ -570,10 +489,29 @@
 }
 
 .card__empty-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-wrap: wrap;
   font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--text-faint);
   margin-top: var(--space-1);
+}
+
+.card__empty-listen {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.card__empty-listen:hover {
+  color: var(--text);
 }
 
 .card__example {

@@ -12,7 +12,7 @@ export interface BounceView {
 /** What Rust saved for a set: see src-tauri/src/threads.rs. */
 export interface SavedThread {
   exchanges: Exchange[];
-  /** null awaits the goal prompt; empty means started without a goal. */
+  /** null or empty means no goal set for this project yet (editable in the Set panel). */
   goal: string | null;
   /** Seconds since the epoch. */
   saved_at: number;

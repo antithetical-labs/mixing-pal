@@ -15,6 +15,7 @@ import { Advanced } from "./Advanced";
 import { AccountState } from "../model/account";
 import { ExperienceState } from "../model/experience";
 import { LiveAudioStatus, getLiveAudioStatus, openAudioCaptureSettings, setLiveAudioEnabled } from "../model/liveAudio";
+import { trackListenOnboardingOnce } from "../model/onboardingEvents";
 import {
   MAX_ACTIVE_REFERENCES,
   ReferenceSummary,
@@ -217,13 +218,25 @@ export function Card({
     return () => window.removeEventListener("focus", onFocus);
   }, [awaitingAudioSettings, liveAudio?.enabled]);
 
+  useEffect(() => {
+    if (liveAudio?.enabled && liveAudio.permission_needed) {
+      trackListenOnboardingOnce("listen_permission_needed");
+    }
+    if (liveAudio?.enabled && liveAudio.hearing_audio) {
+      trackListenOnboardingOnce("listen_heard");
+    }
+  }, [liveAudio?.enabled, liveAudio?.permission_needed, liveAudio?.hearing_audio]);
+
   async function applyLiveAudio(enabled: boolean) {
     if (togglingLiveAudio || !liveAudio?.supported) return;
     setTogglingLiveAudio(true);
     setListenError(null);
     try {
       const next = await setLiveAudioEnabled(enabled);
-      if (next && typeof next.supported === "boolean") setLiveAudio(next);
+      if (next && typeof next.supported === "boolean") {
+        setLiveAudio(next);
+        if (enabled && next.enabled) trackListenOnboardingOnce("listen_on");
+      }
     } catch (e) {
       setListenError(typeof e === "string" ? e : `Could not change listening: ${String(e)}`);
     } finally {
@@ -234,11 +247,26 @@ export function Card({
   async function toggleLiveAudio() {
     if (togglingLiveAudio || !liveAudio?.supported) return;
     if (!liveAudio.enabled && !loadListenPrimed()) {
-      setListenPrimerOpen((open) => !open);
+      const nextOpen = !listenPrimerOpen;
+      setListenPrimerOpen(nextOpen);
+      if (nextOpen) trackListenOnboardingOnce("listen_primed");
       return;
     }
     setListenPrimerOpen(false);
     await applyLiveAudio(!liveAudio.enabled);
+  }
+
+  async function enableLiveAudio() {
+    if (!connected || togglingLiveAudio || !liveAudio?.supported || liveAudio.enabled) return;
+    if (!loadListenPrimed()) {
+      if (!listenPrimerOpen) {
+        setListenPrimerOpen(true);
+        trackListenOnboardingOnce("listen_primed");
+      }
+      return;
+    }
+    setListenPrimerOpen(false);
+    await applyLiveAudio(true);
   }
 
   async function confirmListenPrimer() {
@@ -367,6 +395,7 @@ export function Card({
             className="card__audio-warn-action"
             onClick={() => {
               setAwaitingAudioSettings(true);
+              trackListenOnboardingOnce("listen_settings_opened");
               void openAudioCaptureSettings();
             }}
           >
@@ -413,6 +442,7 @@ export function Card({
           onDeleteReference={handleDeleteReference}
           onSyncActiveReferences={applyActiveRefIds}
           onSetContextChange={setSetContext}
+          onEnableLiveAudio={() => void enableLiveAudio()}
           onTurnRunningChange={onTurnRunningChange}
           onAnswer={onAnswer}
         />

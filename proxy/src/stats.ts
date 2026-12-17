@@ -1,4 +1,5 @@
 import { DAY, Env } from "./env";
+import { onboardingSummary } from "./onboarding";
 
 const WEEK = 7 * DAY;
 
@@ -27,11 +28,12 @@ export async function pilotStats(env: Env, days: number, now = Date.now()) {
   const since = now - days * DAY;
   // Retention counts whole weeks, so its first week can start before `since`.
   const firstWeek = now - Math.ceil(days / 7) * WEEK;
-  const [turnRows, callRows] = await Promise.all([
+  const [turnRows, callRows, onboarding] = await Promise.all([
     env.DB.prepare(`SELECT member_id, created_at, updated_at, status, incomplete FROM turns
       WHERE created_at >= ? AND deleted_at IS NULL ORDER BY created_at`).bind(firstWeek).all<Turn>(),
     env.DB.prepare(`SELECT r.provider, r.duration_ms, r.usage, r.error_code FROM requests r JOIN turns t ON t.id = r.turn_id
       WHERE r.created_at >= ? AND t.deleted_at IS NULL`).bind(since).all<Call>(),
+    onboardingSummary(env, since),
   ]);
   const turns = turnRows.results.filter((t) => t.created_at >= since);
   const calls = callRows.results;
@@ -78,5 +80,6 @@ export async function pilotStats(env: Env, days: number, now = Date.now()) {
       .map(([code, n]) => ({ code, count: n })).sort((x, y) => y.count - x.count).slice(0, 10),
     hosts,
     members,
+    onboarding,
   };
 }

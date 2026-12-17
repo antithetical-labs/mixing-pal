@@ -40,13 +40,18 @@ export interface SetupFacts {
  * a disconnected app look ready.
  */
 export function currentStep(facts: SetupFacts): SetupStep {
-  // Sign-in comes first because it does not depend on Live.
-  if (!facts.hasAccount) return "account";
-
+  // Connect Ableton first so the producer sees Mixing Pal read their real set
+  // before we ever ask for an email.
   if (facts.connectorCopied && (!facts.connectorCurrent || !facts.deltasArriving)) return "open_live";
   if (!facts.connectorInstalled || !facts.connectorCurrent) return "install";
 
-  if (facts.everConnected && facts.experienceChosen && !facts.hasAccess) return "plan";
+  // Once Live has connected and the producer has chosen how they work, hold
+  // Sign-in or Plan even if Live pauses or quits while they check email or
+  // complete Checkout in the browser.
+  if (facts.everConnected && facts.experienceChosen) {
+    if (!facts.hasAccount) return "account";
+    if (!facts.hasAccess) return "plan";
+  }
 
   // Deltas are the only real evidence that the whole chain works. A
   // process check that fails on some machine must never strand someone
@@ -55,11 +60,13 @@ export function currentStep(facts: SetupFacts): SetupStep {
     return facts.liveRunning ? "control_surface" : "open_live";
   }
 
-  // The connected screen asks how the producer works. A level, chosen there or in
-  // Settings, moves the producer on.
+  // The connected screen proves Mixing Pal can read the open set and asks how
+  // the producer works. Choosing a level moves on to sign-in (or finishes if
+  // already signed in with access).
   if (!facts.experienceChosen) return "connected";
-  // The plan comes after the app has shown it can read the set. Sharing is
-  // asked in the chat, after the first rated move.
+  if (!facts.hasAccount) return "account";
+  // New open sign-ups receive a cardless 7-day free trial at sign-in and skip
+  // straight to "done". Only lapsed accounts without access see "plan".
   if (!facts.hasAccess) return "plan";
   return "done";
 }

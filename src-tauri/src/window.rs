@@ -52,6 +52,30 @@ pub fn clamp_to_visible(desired: Rect, monitors: &[Rect]) -> (i32, i32) {
     )
 }
 
+/// Docks a newly entered card near the top-right edge of the monitor work area
+/// holding the window so it clears Live's central Arrangement view on first launch.
+pub fn dock_right_position(
+    desired: Rect,
+    monitors: &[Rect],
+    right_margin: i32,
+    top_margin: i32,
+) -> (i32, i32) {
+    let Some(first) = monitors.first() else {
+        return (desired.x, desired.y);
+    };
+    let home = monitors
+        .iter()
+        .filter(|m| overlap_area(desired, **m) > 0)
+        .max_by_key(|m| overlap_area(desired, **m))
+        .copied()
+        .unwrap_or(*first);
+    let max_x = home.x + home.width.saturating_sub(desired.width) as i32;
+    let max_y = home.y + home.height.saturating_sub(desired.height) as i32;
+    let target_x = (max_x - right_margin).clamp(home.x, max_x);
+    let target_y = (home.y + top_margin).clamp(home.y, max_y);
+    (target_x, target_y)
+}
+
 use std::sync::Mutex;
 use tauri::{LogicalSize, Manager, PhysicalPosition};
 
@@ -122,6 +146,7 @@ pub fn set_window_mode(
     height: u32,
     always_on_top: bool,
     center: bool,
+    dock_right: Option<bool>,
 ) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
@@ -152,9 +177,6 @@ pub fn set_window_mode(
         return Ok(());
     };
 
-    let prior = LAST_CLAMP.lock().ok().and_then(|g| *g);
-    let (desired_x, remaining_prior) = adjust_for_clamp_history(current.x, size.width, prior);
-
     let monitors: Vec<Rect> = window
         .available_monitors()
         .unwrap_or_default()
@@ -165,6 +187,61 @@ pub fn set_window_mode(
             Rect { x: p.x, y: p.y, width: s.width, height: s.height }
         })
         .collect();
+
+    if dock_right.unwrap_or(false) {
+        // Compute from the requested logical size * scale rather than `outer_size()`,
+        // because tao queues `set_size` asynchronously on macOS and `outer_size()`
+        // can still report the outgoing 600x680 setup window right after `set_size`.
+        // Prefer `current_monitor().work_area()` so a right-side macOS Dock and the
+        // menu bar are excluded and the monitor the producer finished setup on wins.
+        let work_areas: Vec<Rect> = if let Ok(Some(m)) = window.current_monitor() {
+            let wa = m.work_area();
+            vec![Rect {
+                x: wa.position.x,
+                y: wa.position.y,
+                width: wa.size.width,
+                height: wa.size.height,
+            }]
+        } else {
+            window
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .map(|m| {
+                    let wa = m.work_area();
+                    Rect {
+                        x: wa.position.x,
+                        y: wa.position.y,
+                        width: wa.size.width,
+                        height: wa.size.height,
+                    }
+                })
+                .collect()
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let phys_width = (width as f64 * scale).round().max(1.0) as u32;
+        let phys_height = (height as f64 * scale).round().max(1.0) as u32;
+        let right_margin = (24.0 * scale).round() as i32;
+        let top_margin = (40.0 * scale).round() as i32;
+        let (x, y) = dock_right_position(
+            Rect { x: current.x, y: current.y, width: phys_width, height: phys_height },
+            &work_areas,
+            right_margin,
+            top_margin,
+        );
+        if let Ok(mut guard) = LAST_CLAMP.lock() {
+            *guard = None;
+        }
+        if (x, y) != (current.x, current.y) {
+            window
+                .set_position(PhysicalPosition::new(x, y))
+                .map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+
+    let prior = LAST_CLAMP.lock().ok().and_then(|g| *g);
+    let (desired_x, remaining_prior) = adjust_for_clamp_history(current.x, size.width, prior);
 
     let (x, y) = clamp_to_visible(
         Rect { x: desired_x, y: current.y, width: size.width, height: size.height },
@@ -311,5 +388,39 @@ mod tests {
         let (restored_x, next_saved) = adjust_for_clamp_history(400, 380, saved);
         assert_eq!(restored_x, 400);
         assert_eq!(next_saved, None);
+    }
+
+    #[test]
+    fn dock_right_places_card_near_top_right_of_its_monitor() {
+        let centered_card = Rect { x: 420, y: 110, width: 380, height: 420 };
+        // LAPTOP is 1440x900: max_x = 1060, 1060 - 24 = 1036; top = 0 + 72.
+        assert_eq!(dock_right_position(centered_card, &[LAPTOP], 24, 72), (1036, 72));
+    }
+
+    #[test]
+    fn dock_right_stays_on_external_monitor_when_setup_was_there() {
+        let on_external = Rect { x: 2400, y: 200, width: 380, height: 420 };
+        // EXTERNAL is x=1440, w=2560 -> max_x = 1440 + 2560 - 380 = 3620, minus 24 = 3596.
+        assert_eq!(dock_right_position(on_external, &[LAPTOP, EXTERNAL], 24, 72), (3596, 72));
+    }
+
+    #[test]
+    fn dock_right_with_no_monitors_leaves_desired_position_unchanged() {
+        let desired = Rect { x: 420, y: 110, width: 380, height: 420 };
+        assert_eq!(dock_right_position(desired, &[], 24, 40), (420, 110));
+    }
+
+    #[test]
+    fn dock_right_pins_oversized_window_to_monitor_origin() {
+        let tiny = Rect { x: 0, y: 25, width: 300, height: 300 };
+        let desired = Rect { x: 50, y: 50, width: 380, height: 420 };
+        assert_eq!(dock_right_position(desired, &[tiny], 24, 40), (0, 25));
+    }
+
+    #[test]
+    fn dock_right_offscreen_window_falls_back_to_first_monitor_not_last() {
+        let offscreen = Rect { x: -2000, y: -2000, width: 380, height: 420 };
+        // Overlap is 0 on both monitors, so the primary (first) monitor wins.
+        assert_eq!(dock_right_position(offscreen, &[LAPTOP, EXTERNAL], 24, 40), (1036, 40));
     }
 }

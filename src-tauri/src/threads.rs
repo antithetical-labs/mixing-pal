@@ -76,7 +76,7 @@ pub struct Outcome {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
     pub exchanges: Vec<Exchange>,
-    /// None awaits the goal prompt; an empty string records starting without a goal.
+    /// None or an empty string means no goal is set yet; editable in the Set panel.
     #[serde(default)]
     pub goal: Option<String>,
     /// Seconds since the epoch, set by the caller on save. The recap line

@@ -11,6 +11,7 @@ import { pillState } from "./ui/pillState";
 import { CARD_MAX_HEIGHT, MODE_GEOMETRY, ModeEvent, WindowMode, nextMode, geometryApply, Measured } from "./ui/windowMode";
 import { STALE_MS, ConnectionStatus } from "./ui/Connection";
 import { getLiveAudioStatus } from "./model/liveAudio";
+import { trackOnboarding } from "./model/onboardingEvents";
 import { unnamedTracks } from "./rules/unnamedTracks";
 import { EMPTY_NUDGE_STATE, dismiss, offer } from "./rules/nudges";
 import wireVersion from "../shared/wire-version.json";
@@ -178,13 +179,35 @@ export default function App() {
   const step = forcedStep ?? currentStep(facts);
 
   // Bring the setup window forward when Live connects while the producer is
-  // inside Live's Settings window.
+  // inside Live's Settings window, and record setup step transitions.
   const prevStepRef = useRef<SetupStep>(step);
+  const stepEnteredAtRef = useRef<number>(Date.now());
+  const setupStartedAtRef = useRef<number>(Date.now());
+  const setupTrackedRef = useRef<boolean>(false);
   useEffect(() => {
+    if (!setupOpen) {
+      setupTrackedRef.current = false;
+      prevStepRef.current = step;
+      return;
+    }
+    const now = Date.now();
+    if (!setupTrackedRef.current) {
+      setupTrackedRef.current = true;
+      prevStepRef.current = step;
+      stepEnteredAtRef.current = now;
+      setupStartedAtRef.current = now;
+      trackOnboarding({ event: "setup_opened", to_step: step });
+      return;
+    }
     const prev = prevStepRef.current;
-    prevStepRef.current = step;
-    if (setupOpen && step === "connected" && (prev === "open_live" || prev === "control_surface")) {
-      invoke("focus_window").catch(() => {});
+    if (prev !== step) {
+      const elapsed_ms = now - stepEnteredAtRef.current;
+      prevStepRef.current = step;
+      stepEnteredAtRef.current = now;
+      trackOnboarding({ event: "step_changed", from_step: prev, to_step: step, elapsed_ms });
+      if (step === "connected" && (prev === "open_live" || prev === "control_surface")) {
+        invoke("focus_window").catch(() => {});
+      }
     }
   }, [setupOpen, step]);
 
@@ -195,10 +218,20 @@ export default function App() {
   // with no way out.
   const view: WindowMode = settingsOpen ? "card" : setupOpen ? "setup" : mode === "setup" ? "card" : mode;
 
+  const dockCardOnEntry = useRef(false);
+
   const finishSetup = useCallback(() => {
+    trackOnboarding({
+      event: "setup_finished",
+      to_step: "done",
+      elapsed_ms: Date.now() - setupStartedAtRef.current,
+    });
     setSetupDone(true);
     saveSetupDone(true);
     setForcedStep(null);
+    // Only dock right when transitioning directly out of the centered setup
+    // window, not if the producer finished setup while Settings was open.
+    if (!settingsOpenRef.current) dockCardOnEntry.current = true;
     dispatch({ type: "setup_finished" });
   }, [dispatch]);
 
@@ -345,9 +378,10 @@ export default function App() {
     // Returns null while `measured` still describes the mode we just left --
     // applying it there resized the incoming window to the outgoing
     // content, one visibly wrong frame per transition. See geometryApply.
-    const apply = geometryApply(view, measured, centredFor.current, expanded);
+    const apply = geometryApply(view, measured, centredFor.current, expanded, dockCardOnEntry.current);
     if (apply === null) return;
     centredFor.current = view;
+    if (view === "card" && apply.dockRight) dockCardOnEntry.current = false;
     invoke("set_window_mode", apply).catch((err) =>
       console.error("failed to apply window mode", err),
     );

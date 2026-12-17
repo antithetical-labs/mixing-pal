@@ -60,6 +60,7 @@ export async function maintain(env: Env): Promise<void> {
     env.DB.prepare("DELETE FROM api_limits WHERE expires_at < ?").bind(now - DAY),
     env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now - 83 * DAY),
     env.DB.prepare("DELETE FROM operator_actions WHERE created_at < ?").bind(now - 90 * DAY),
+    env.DB.prepare("DELETE FROM onboarding_events WHERE created_at < ?").bind(now - 90 * DAY),
     // A sign-up that never subscribed goes after 90 days, with its unused Stripe customer row.
     env.DB.prepare(`DELETE FROM subscriptions WHERE status IN ('none', 'incomplete', 'incomplete_expired') AND updated_at < ?
       AND NOT EXISTS (SELECT 1 FROM members WHERE members.id = subscriptions.member_id)`).bind(now - 90 * DAY),

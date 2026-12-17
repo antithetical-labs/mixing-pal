@@ -53,4 +53,9 @@ describe("starter questions", () => {
     expect(starterQuestions(set(["Pad (old) v2 FINAL"], { selectedTrack: 0 }))[1])
       .toBe("What's on the Pad (old) v2 FINAL chain, and what would you try?");
   });
+
+  it("swaps starter #3 to a by-ear balance question when Live Listening is active", () => {
+    expect(starterQuestions(emptySet(), true)[2])
+      .toBe("How's the low end and balance in what you just heard?");
+  });
 });
