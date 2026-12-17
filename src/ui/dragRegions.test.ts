@@ -60,10 +60,16 @@ describe("the card drags from everywhere the producer is likely to grab it", () 
     expect(dragValue(conversation, "card__error selectable")).toBe("false");
   });
 
+  // The side-panel holds inputs, checkboxes, and its own scroll area, so it
+  // opts out of dragging the window.
+  it("keeps the collapsible Set panel out of the drag region", () => {
+    expect(dragValue(read("SetPanel.tsx"), "set-panel")).toBe("false");
+  });
+
   // Nothing else needs its own attribute: a stray bare one would silently
   // narrow the deep region back to a single element.
   it("uses no bare attribute anywhere in the card", () => {
-    for (const file of ["Card.tsx", "Header.tsx", "SetRow.tsx", "Noticed.tsx", "Conversation.tsx"]) {
+    for (const file of ["Card.tsx", "Header.tsx", "SetPanel.tsx", "Noticed.tsx", "Conversation.tsx"]) {
       expect(read(file)).not.toMatch(/\sdata-tauri-drag-region(?=[\s/>])/);
     }
   });

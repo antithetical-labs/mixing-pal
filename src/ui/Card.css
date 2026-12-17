@@ -2,6 +2,8 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 380px;
   /* Published by App from MODE_GEOMETRY.card.maxHeight so the CSS ceiling
      and the height App asks the window for are one number. Never 100vh:
      the viewport would clamp this element before App measures it, and the
@@ -12,6 +14,11 @@
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+}
+
+.card[data-panel-open="true"] {
+  max-width: 640px;
+  height: var(--card-max-height, 520px);
 }
 
 /* A modal is outside layout, so it cannot size the native window while the set loads. */
@@ -160,8 +167,62 @@
   animation: breathe 1.6s ease-in-out infinite;
 }
 
-.card__listen + .card__chevron {
+.card__listen + .card__chevron,
+.card__panel-toggle + .card__chevron {
   margin-left: 0;
+}
+
+.card__panel-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 24px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  padding: var(--space-0-5) var(--space-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.card__panel-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.card__panel-toggle:active {
+  transform: translateY(1px);
+}
+
+.card__panel-toggle--open {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.card__panel-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.card__panel-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 
 .card__audio-warn {
@@ -191,11 +252,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card__listen {
+  .card__listen,
+  .card__panel-toggle {
     transition: none;
   }
 
-  .card__listen:active:not(:disabled) {
+  .card__listen:active:not(:disabled),
+  .card__panel-toggle:active {
     transform: none;
   }
 
@@ -204,79 +267,8 @@
   }
 }
 
-/* The set's row: the goal on the left, the notes chip on the right. The
-   goal reads as a field the producer owns, not as the window's title: a label, their
-   words, and a pencil that says it is editable. Their words stay dim because
-   they wrote them; they need to see that they are there, not read them
-   back. The border sits on the block, so the open list stays inside it. */
-.set-row {
-  border-bottom: 1px solid var(--border);
-}
-
-.card__goal-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  padding: var(--space-2) var(--space-4);
-}
-
-.card__goal-label {
-  flex: none;
-}
-
-.card__goal,
-.card__goal-input {
-  flex: 1;
-  min-width: 0;
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  font-size: var(--text-md);
-  color: var(--text-muted);
-  text-align: left;
-}
-
-.card__goal {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-  border-radius: 4px;
-}
-
-.card__goal-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card__goal--empty .card__goal-text {
-  color: var(--text-faint);
-}
-
-.card__goal-pencil {
-  flex: none;
-  font-size: var(--text-sm);
-  color: var(--glyph-faint);
-}
-
-.card__goal:hover .card__goal-pencil,
-.card__goal:focus-visible .card__goal-pencil {
-  color: var(--text-secondary);
-}
-
-.card__goal-input {
-  color: var(--text-secondary);
-  cursor: text;
-  outline: none;
-}
-
 .card__session-goal {
   flex: none;
-  border-bottom: none;
 }
 
 .card__session-goal form {
@@ -357,54 +349,16 @@
   outline-offset: 2px;
 }
 
-/* Sized to itself, never squeezed: the goal gives way first, and the gap
-   keeps its ellipsis off the count. The count is the one thing that moves
-   when the model adds a bullet. */
-.notes__chip {
-  flex: none;
-  margin-left: var(--space-1-5);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  padding: var(--space-0-5) var(--space-2);
-  font: inherit;
-  font-size: var(--text-xs);
-  letter-spacing: 0.4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.notes__chip:hover,
-.notes__chip--open {
-  border-color: var(--border-strong);
-  color: var(--text-secondary);
-}
-
-.refs__chip--active {
-  border-color: var(--accent-border);
-  color: var(--text);
-}
-
 /* One focus ring for the whole card. There were three recipes and two
    bare outline: none; a keyboard user met a different sign, or none, on
    every second control. The accent is spent here on purpose: focus is one
    element at a time, so it never breaks the two-per-view budget. */
 .card__input:focus-visible,
-.card__goal:focus-visible,
-.card__goal-input:focus-visible,
 .card__listen:focus-visible,
+.card__panel-toggle:focus-visible,
 .card__audio-warn-action:focus-visible,
-.card__attach:focus-visible,
-.card__bounce-file:focus-visible,
-.card__bounce-clear:focus-visible,
 .card__chevron:focus-visible,
 .card__dismiss:focus-visible,
-.notes__chip:focus-visible,
-.notes__text:focus-visible,
-.notes__delete:focus-visible,
-.notes__kind-pick:focus-visible,
-.notes__input:focus-visible,
 .card__example:focus-visible,
 .card__term:focus-visible {
   outline: 2px solid var(--accent);
@@ -495,6 +449,20 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-height: 0;
+}
+
+.card__workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.card__chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -837,205 +805,6 @@
   border-color: var(--border-strong);
 }
 
-/* Composer shell: holds the text input and the quiet waveform button on the
-   right so attaching a mix export costs zero vertical space until used. */
-.card__composer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-2-5);
-  transition: border-color 120ms ease-out;
-}
-
-.card__composer:focus-within {
-  border-color: var(--border-strong);
-}
-
-.card__composer:has(.card__input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.card__composer:has(.card__input:disabled) {
-  opacity: 0.55;
-}
-
-.card__composer .card__input {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: var(--space-1) 0;
-  opacity: 1;
-}
-
-.card__composer .card__input:focus-visible {
-  outline: none;
-}
-
-.card__attach {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
-  background: none;
-  border: none;
-  border-radius: 6px;
-  padding: 0;
-  color: var(--glyph-faint);
-  cursor: pointer;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
-}
-
-.card__attach .card__bounce-icon {
-  width: 14px;
-  height: 14px;
-  color: inherit;
-}
-
-.card__attach--active {
-  color: var(--text-secondary);
-}
-
-.card__attach:hover:not(:disabled) {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.card__attach:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.card__attach:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.card__bounce-bar {
-  display: flex;
-  align-items: center;
-  margin-bottom: var(--space-2);
-}
-
-.card__bounce-chip {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 24px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  transition: border-color 120ms ease-out;
-}
-
-.card__bounce-chip:has(button:not(:disabled)):hover {
-  border-color: var(--border-strong);
-}
-
-.card__bounce-file {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: 1;
-  min-width: 0;
-  min-height: 24px;
-  background: none;
-  border: none;
-  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-  padding: 0 var(--space-2) 0 var(--space-2-5);
-  font: inherit;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: color 120ms ease-out;
-}
-
-.card__bounce-file:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.card__bounce-file:active:not(:disabled) {
-  color: var(--text-muted);
-}
-
-.card__bounce-file:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.card__bounce-icon {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.35;
-  stroke-linecap: round;
-  color: var(--text-muted);
-}
-
-.card__bounce-file:hover:not(:disabled) .card__bounce-icon {
-  color: var(--text-secondary);
-}
-
-.card__bounce-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card__bounce-clear {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  background: none;
-  border: none;
-  border-left: 1px solid var(--border);
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-  padding: 0;
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: 1;
-  color: var(--glyph-faint);
-  cursor: pointer;
-  transition: color 120ms ease-out;
-}
-
-.card__bounce-clear:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.card__bounce-clear:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .card__composer,
-  .card__attach,
-  .card__bounce-chip,
-  .card__bounce-file,
-  .card__bounce-clear {
-    transition: none;
-  }
-
-  .card__attach:active:not(:disabled) {
-    transform: none;
-  }
-}
-
 .card__disclaimer {
   font-size: var(--text-xs);
   line-height: 1.5;
@@ -1062,95 +831,4 @@
 .card__report:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-/* The note list, opened by the chip in the set's row and closed by default. */
-.notes__panel {
-  padding: 0 var(--space-4) var(--space-2-5);
-  max-height: 180px;
-  overflow-y: auto;
-}
-
-.notes__bullet {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--text-secondary);
-  margin-bottom: var(--space-1);
-}
-
-/* The model's words until the producer touches them. */
-.notes__bullet--model {
-  color: var(--text-muted);
-}
-
-.notes__kind {
-  flex: none;
-  font-size: var(--text-xs);
-  letter-spacing: 0.4px;
-  color: var(--text-faint);
-  min-width: 48px;
-}
-
-.notes__text,
-.notes__delete,
-.notes__kind-pick {
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-.notes__text {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-}
-
-/* Same 24px floor as the chevron: a miss here deletes the wrong bullet.
-   Pulled in vertically so the row keeps its rhythm. */
-.notes__delete {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  margin: calc(-1 * var(--space-1)) 0;
-  align-self: center;
-  color: var(--glyph-faint);
-}
-
-.notes__delete:hover,
-.notes__text:hover {
-  color: var(--text);
-}
-
-.notes__add {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-1-5);
-}
-
-.notes__kind-pick {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.notes__input {
-  flex: 1;
-  min-width: 0;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: var(--space-1) var(--space-1-5);
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--text);
-  outline: none;
 }

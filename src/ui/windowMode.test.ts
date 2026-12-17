@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 // @ts-expect-error no @types/node in this project; see vite.config.ts
 import { fileURLToPath } from "node:url";
-import { nextMode, geometryApply, MODE_GEOMETRY, ModeEvent } from "./windowMode";
+import { nextMode, geometryApply, MODE_GEOMETRY, CARD_EXPANDED_WIDTH, ModeEvent } from "./windowMode";
 
 /** Every event the machine accepts, so the tests below can be exhaustive. */
 const EVERY_EVENT: ModeEvent[] = [
@@ -144,5 +144,25 @@ describe("geometryApply", () => {
   it("never centres the card or the pill", () => {
     expect(geometryApply("card", CARD_MEASURED, null)?.center).toBe(false);
     expect(geometryApply("pill", { view: "pill", height: 52 }, null)?.center).toBe(false);
+  });
+
+  it("widens the card when the collapsible Set panel is open and waits for its measurement", () => {
+    expect(geometryApply("card", CARD_MEASURED, null, true)).toBeNull();
+    expect(geometryApply("card", { view: "card", height: 520, expanded: true }, null, true)).toEqual({
+      width: CARD_EXPANDED_WIDTH,
+      height: 520,
+      alwaysOnTop: true,
+      center: false,
+    });
+    expect(geometryApply("card", { view: "card", height: 520, expanded: true }, null, false)).toBeNull();
+  });
+
+  it("ignores expanded on non-card views", () => {
+    expect(geometryApply("pill", { view: "pill", height: 52 }, null, true)).toEqual({
+      width: 52,
+      height: 52,
+      alwaysOnTop: true,
+      center: false,
+    });
   });
 });

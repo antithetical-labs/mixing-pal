@@ -88,7 +88,6 @@ it.each([
 });
 
 it.each(["add", "edit"])("keeps a rejected note %s draft until installation fails and the producer retries", async (action) => {
-  localStorage.setItem("copilot.notesOpen", "1");
   const busy = createBusyState();
   let rejectInstall!: (reason: Error) => void;
   const installation = new Promise<void>((_, reject) => { rejectInstall = reject; });
@@ -100,7 +99,7 @@ it.each(["add", "edit"])("keeps a rejected note %s draft until installation fail
     };
   });
   render(<BusyContext.Provider value={busy}><Conversation
-    state={{ ...emptySet(), setId: "set", setPath: "/set.als" }} connected account={account}
+    state={{ ...emptySet(), setId: "set", setPath: "/set.als" }} connected panelOpen account={account}
     onTurnRunningChange={() => {}} onAnswer={() => {}}
   /></BusyContext.Provider>);
   await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
@@ -537,8 +536,20 @@ describe("terms the producer can tap", () => {
   });
 });
 
-describe("bounce attachment in composer", () => {
-  it("disables the attach button while choosing, shows the chip once attached, and clears it", async () => {
+describe("bounce attachment in Set panel", () => {
+  it("keeps the collapsed composer clean with no attach button", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      exchanges: [], goal: "dark garage", saved_at: 1, next_bullet: 1, note: [], bounce: null,
+    });
+    render(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.queryByRole("button", { name: "Attach mix export" })).toBeNull();
+  });
+
+  it("disables the attach button while choosing, shows the file once attached, and clears it", async () => {
     let resolvePick!: (value: { name: string; exists: boolean }) => void;
     const picked = new Promise<{ name: string; exists: boolean }>((resolve) => { resolvePick = resolve; });
     vi.mocked(invoke).mockImplementation(async (command) => {
@@ -548,7 +559,7 @@ describe("bounce attachment in composer", () => {
     });
     render(<Conversation
       state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
-      connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+      connected panelOpen account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
     />);
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
 
@@ -574,7 +585,7 @@ describe("bounce attachment in composer", () => {
     });
     render(<Conversation
       state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
-      connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+      connected panelOpen account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
     />);
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
     expect(screen.queryByText(/Patience_mix3\.wav/)).toBeNull();
