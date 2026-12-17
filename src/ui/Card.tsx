@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ReportProblem } from "./ReportProblem";
 import { ReportTarget } from "../model/reports";
 import { UpdateNotice } from "./UpdateNotice";
@@ -9,7 +9,7 @@ import { Nudge } from "../rules/nudges";
 import { SetupStep } from "../setup/step";
 import { Header } from "./Header";
 import { Noticed } from "./Noticed";
-import { Conversation } from "./Conversation";
+import { Conversation, SetContextSummary } from "./Conversation";
 import { Connection } from "./Connection";
 import { Advanced } from "./Advanced";
 import { AccountState } from "../model/account";
@@ -24,8 +24,16 @@ import {
   setActiveReferences,
   updateReference,
 } from "../model/references";
-import { ReferencesPanel } from "./ReferencesPanel";
 import { AccountPanel } from "./AccountPanel";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+const EMPTY_SET_CONTEXT: SetContextSummary = {
+  ready: false,
+  hasGoal: false,
+  hasBounce: false,
+  noteCount: 0,
+};
 
 export function Card({
   account,
@@ -44,6 +52,9 @@ export function Card({
   onShowSetup,
   settingsOpen,
   onCloseSettings,
+  panelOpen = false,
+  onTogglePanel,
+  onCanShowPanelChange,
 }: {
   account: AccountState;
   experience: ExperienceState;
@@ -61,6 +72,9 @@ export function Card({
   onShowSetup: (step: SetupStep) => void;
   settingsOpen: boolean;
   onCloseSettings: () => void;
+  panelOpen?: boolean;
+  onTogglePanel?: () => void;
+  onCanShowPanelChange?: (canShow: boolean) => void;
 }) {
   const [report, setReport] = useState<(ReportTarget & { accountId: string; email: string }) | null>(null);
   const [liveAudio, setLiveAudio] = useState<LiveAudioStatus | null>(null);
@@ -68,18 +82,13 @@ export function Card({
   const [references, setReferences] = useState<ReferenceSummary[]>([]);
   const [activeRefIds, setActiveRefIds] = useState<string[]>([]);
   const activeRefIdsRef = useRef<string[]>([]);
-  const [refsOpen, setRefsOpen] = useState(false);
   const [refsSaveSeq, setRefsSaveSeq] = useState(0);
-  const [turnRunning, setTurnRunning] = useState(false);
+  const [setContext, setSetContext] = useState<SetContextSummary>(EMPTY_SET_CONTEXT);
 
   function applyActiveRefIds(ids: string[]) {
     activeRefIdsRef.current = ids;
     setActiveRefIds(ids);
   }
-
-  useEffect(() => {
-    if (settingsOpen) setRefsOpen(false);
-  }, [settingsOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,8 +146,6 @@ export function Card({
     .map((id) => references.find((t) => t.id === id))
     .filter((t): t is ReferenceSummary => t !== undefined);
 
-  const subViewOpen = settingsOpen || refsOpen;
-
   useEffect(() => {
     let cancelled = false;
     getLiveAudioStatus().then(
@@ -188,22 +195,74 @@ export function Card({
     account.view.access === "plan_required" ||
     account.view.access === "revoked";
 
+  const canShowPanel = !needsAccount && connected && !settingsOpen && setContext.ready;
+  const panelVisible = panelOpen && canShowPanel;
+  const panelToggleRef = useRef<HTMLButtonElement>(null);
+  const wasPanelVisibleRef = useRef(panelVisible);
+
+  // Sync readiness before paint so App measures and resizes in one commit.
+  useIsomorphicLayoutEffect(() => {
+    onCanShowPanelChange?.(!needsAccount && setContext.ready);
+  }, [needsAccount, setContext.ready, onCanShowPanelChange]);
+
+  // Restore focus to the Set toggle when closing the panel leaves focus inside
+  // the now-hidden panel or dropped to document.body.
+  useEffect(() => {
+    const wasVisible = wasPanelVisibleRef.current;
+    wasPanelVisibleRef.current = panelVisible;
+    if (wasVisible && !panelVisible && canShowPanel) {
+      const active = document.activeElement;
+      const panelEl = document.getElementById("set-panel");
+      if (
+        active === null ||
+        active === document.body ||
+        (panelEl !== null && panelEl.contains(active))
+      ) {
+        panelToggleRef.current?.focus();
+      }
+    }
+  }, [panelVisible, canShowPanel]);
+
+  const panelActive = setContext.hasBounce || activeReferences.length > 0;
+  const contextParts: string[] = [];
+  if (setContext.hasGoal) contextParts.push("goal");
+  if (setContext.hasBounce) contextParts.push("mix export");
+  if (activeReferences.length > 0) {
+    contextParts.push(`${activeReferences.length} ref${activeReferences.length === 1 ? "" : "s"}`);
+  }
+  if (setContext.noteCount > 0) {
+    contextParts.push(`${setContext.noteCount} note${setContext.noteCount === 1 ? "" : "s"}`);
+  }
+  const panelTitle = `${panelVisible ? "Hide" : "Show"} set panel${
+    contextParts.length > 0 ? ` (${contextParts.join(", ")})` : ""
+  }`;
+
   // One drag mechanism for the whole card: everything inside drags the
   // window, except buttons, inputs, and summaries (Tauri blocks those
   // itself), the answer and error text the producer may want to select, and the
   // scrollable body's own box, so the scrollbar thumb still scrolls. Each
   // exchange opts back in. See dragRegions.test.ts.
   return (
-    <div className="card" data-tauri-drag-region="deep">
+    <div
+      className="card"
+      data-panel-open={panelVisible ? "true" : undefined}
+      data-tauri-drag-region="deep"
+    >
       <Header
         connected={connected}
         onCollapse={onCollapse}
         showConnection={!needsAccount}
-        liveAudio={subViewOpen ? null : liveAudio}
+        liveAudio={settingsOpen ? null : liveAudio}
         togglingLiveAudio={togglingLiveAudio}
         onToggleLiveAudio={() => void toggleLiveAudio()}
+        showPanelToggle={canShowPanel && onTogglePanel !== undefined}
+        panelOpen={panelVisible}
+        panelActive={panelActive}
+        panelTitle={panelTitle}
+        panelToggleRef={panelToggleRef}
+        onTogglePanel={onTogglePanel}
       />
-      {!needsAccount && connected && !subViewOpen && liveAudio?.enabled && liveAudio.permission_needed && (
+      {!needsAccount && connected && !settingsOpen && liveAudio?.enabled && liveAudio.permission_needed && (
         <div className="card__audio-warn" role="status">
           <span>No audio signal from Live. Allow System Audio Recording.</span>
           <button type="button" className="card__audio-warn-action" onClick={() => void openAudioCaptureSettings()}>
@@ -212,32 +271,18 @@ export function Card({
         </div>
       )}
       {updates && onOpenSettings && <UpdateNotice view={updates.view}
-        visible={visible && !subViewOpen && !needsAccount && !activeReport} onReview={onOpenSettings} />}
+        visible={visible && !settingsOpen && !needsAccount && !activeReport} onReview={onOpenSettings} />}
       {activeReport && <ReportProblem key={activeReport.accountId} target={activeReport} accountId={activeReport.accountId}
         email={activeReport.email} onClose={() => setReport(null)} />}
-      {/* Settings and References replace what is below the header, hiding the
-          main pane rather than unmounting it so the conversation and any answer
-          in flight stay intact. */}
+      {/* Settings replaces what is below the header, hiding the main pane
+          rather than unmounting it so the conversation and any answer in
+          flight stay intact. */}
       {settingsOpen && (
         <div className="card__settings">
           <Advanced state={state} onReport={openReport} updates={updates} account={account} experience={experience} scriptVersion={state.scriptVersion} onClose={onCloseSettings} />
         </div>
       )}
-      {!settingsOpen && refsOpen && (
-        <div className="card__settings">
-          <ReferencesPanel
-            tracks={references}
-            activeIds={activeRefIds}
-            busy={turnRunning}
-            onAdd={handleAddReference}
-            onToggleActive={handleToggleReference}
-            onUpdate={handleUpdateReference}
-            onDelete={handleDeleteReference}
-            onClose={() => setRefsOpen(false)}
-          />
-        </div>
-      )}
-      <div className={`card__main${subViewOpen ? " card__main--hidden" : ""}`}>
+      <div className={`card__main${settingsOpen ? " card__main--hidden" : ""}`}>
       {needsAccount && <div className="card__account card__account--solo"><AccountPanel account={account} /></div>}
       <div className={`card__session${needsAccount ? " card__session--hidden" : ""}`}>
       {!needsAccount && <Connection lastSeen={lastSeen} scriptVersion={state.scriptVersion} onShowSetup={onShowSetup} />}
@@ -253,14 +298,18 @@ export function Card({
           connected={connected}
           state={state}
           liveAudio={liveAudio}
+          panelOpen={panelVisible}
+          references={references}
+          activeRefIds={activeRefIds}
           activeReferences={activeReferences}
           refsSaveSeq={refsSaveSeq}
-          onOpenReferences={() => setRefsOpen(true)}
+          onAddReference={handleAddReference}
+          onToggleReference={handleToggleReference}
+          onUpdateReference={handleUpdateReference}
+          onDeleteReference={handleDeleteReference}
           onSyncActiveReferences={applyActiveRefIds}
-          onTurnRunningChange={(running) => {
-            setTurnRunning(running);
-            onTurnRunningChange(running);
-          }}
+          onSetContextChange={setSetContext}
+          onTurnRunningChange={onTurnRunningChange}
           onAnswer={onAnswer}
         />
       </div>

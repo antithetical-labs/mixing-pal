@@ -29,6 +29,9 @@ export interface Geometry {
  * the window could only ever shrink, and never grew back out of the pill.
  */
 export const CARD_MAX_HEIGHT = 520;
+export const CARD_WIDTH = 380;
+export const SIDE_PANEL_WIDTH = 260;
+export const CARD_EXPANDED_WIDTH = CARD_WIDTH + SIDE_PANEL_WIDTH;
 
 export const MODE_GEOMETRY: Record<WindowMode, Geometry> = {
   // Live's preferences cannot be taught in a 380px card, so setup is a
@@ -41,13 +44,14 @@ export const MODE_GEOMETRY: Record<WindowMode, Geometry> = {
   // in Pill.css are one budget; widen either and check the other.
   pill: { width: 52, height: 52, maxHeight: null, alwaysOnTop: true, centered: false },
   // 380 so a three-column table gets about 110px a column; see Card.css.
-  card: { width: 380, height: null, maxHeight: CARD_MAX_HEIGHT, alwaysOnTop: true, centered: false },
+  card: { width: CARD_WIDTH, height: null, maxHeight: CARD_MAX_HEIGHT, alwaysOnTop: true, centered: false },
 };
 
-/** A height, and the mode it was measured for. The pairing is the point. */
+/** A height, and the mode (and side-panel state) it was measured for. */
 export interface Measured {
   view: WindowMode;
   height: number;
+  expanded?: boolean;
 }
 
 /**
@@ -83,11 +87,15 @@ export function geometryApply(
   view: WindowMode,
   measured: Measured | null,
   centredFor: WindowMode | null,
+  expanded = false,
 ): GeometryApply | null {
-  if (measured === null || measured.view !== view) return null;
+  const wantExpanded = view === "card" && expanded;
+  if (measured === null || measured.view !== view || (measured.expanded ?? false) !== wantExpanded) {
+    return null;
+  }
   const geometry = MODE_GEOMETRY[view];
   return {
-    width: geometry.width,
+    width: wantExpanded ? CARD_EXPANDED_WIDTH : geometry.width,
     height: measured.height,
     alwaysOnTop: geometry.alwaysOnTop,
     center: geometry.centered && centredFor !== view,

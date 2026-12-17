@@ -52,7 +52,56 @@ pub fn clamp_to_visible(desired: Rect, monitors: &[Rect]) -> (i32, i32) {
     )
 }
 
+use std::sync::Mutex;
 use tauri::{LogicalSize, Manager, PhysicalPosition};
+
+/// Horizontal shift applied by `clamp_to_visible` when the window widened near
+/// the right edge of a monitor, so shrinking it back returns to the producer's
+/// docked position instead of drifting left on every open/close cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClampShift {
+    clamped_x: i32,
+    shift_x: i32,
+    width: u32,
+}
+
+static LAST_CLAMP: Mutex<Option<ClampShift>> = Mutex::new(None);
+
+/// Reconciles `current_x` with any previous clamp shift before running
+/// `clamp_to_visible` for a resize to `new_width`.
+fn adjust_for_clamp_history(
+    current_x: i32,
+    new_width: u32,
+    prior: Option<ClampShift>,
+) -> (i32, Option<ClampShift>) {
+    let Some(saved) = prior else {
+        return (current_x, None);
+    };
+    // Only undo a leftward clamp when shrinking and the producer has not
+    // dragged the window away from where the clamp put it.
+    if new_width < saved.width && saved.shift_x < 0 && (current_x - saved.clamped_x).abs() <= 2 {
+        let restore = (-saved.shift_x).min((saved.width - new_width) as i32);
+        return (current_x + restore, None);
+    }
+    if new_width != saved.width || (current_x - saved.clamped_x).abs() > 2 {
+        return (current_x, None);
+    }
+    (current_x, Some(saved))
+}
+
+fn record_clamp_shift(
+    desired_x: i32,
+    clamped_x: i32,
+    width: u32,
+    prior: Option<ClampShift>,
+) -> Option<ClampShift> {
+    let shift_x = clamped_x - desired_x;
+    if shift_x < 0 {
+        Some(ClampShift { clamped_x, shift_x, width })
+    } else {
+        prior
+    }
+}
 
 /// Applies a window geometry.
 ///
@@ -87,6 +136,9 @@ pub fn set_window_mode(
         .map_err(|e| e.to_string())?;
 
     if center {
+        if let Ok(mut guard) = LAST_CLAMP.lock() {
+            *guard = None;
+        }
         window.center().map_err(|e| e.to_string())?;
         return Ok(());
     }
@@ -100,6 +152,9 @@ pub fn set_window_mode(
         return Ok(());
     };
 
+    let prior = LAST_CLAMP.lock().ok().and_then(|g| *g);
+    let (desired_x, remaining_prior) = adjust_for_clamp_history(current.x, size.width, prior);
+
     let monitors: Vec<Rect> = window
         .available_monitors()
         .unwrap_or_default()
@@ -112,9 +167,13 @@ pub fn set_window_mode(
         .collect();
 
     let (x, y) = clamp_to_visible(
-        Rect { x: current.x, y: current.y, width: size.width, height: size.height },
+        Rect { x: desired_x, y: current.y, width: size.width, height: size.height },
         &monitors,
     );
+
+    if let Ok(mut guard) = LAST_CLAMP.lock() {
+        *guard = record_clamp_shift(desired_x, x, size.width, remaining_prior);
+    }
 
     if (x, y) != (current.x, current.y) {
         window
@@ -215,5 +274,32 @@ mod tests {
         // platform did not tell us, not that there are no screens.
         let desired = Rect { x: 700, y: 300, width: 320, height: 480 };
         assert_eq!(clamp_to_visible(desired, &[]), (700, 300));
+    }
+
+    #[test]
+    fn expanding_at_the_right_edge_and_collapsing_restores_docked_x() {
+        // Card docked flush to the right edge of LAPTOP (1440 - 380 = 1060).
+        // Expanding to 640 clamps left to 800 (shift = -260).
+        let (clamped_x, _) = clamp_to_visible(
+            Rect { x: 1060, y: 100, width: 640, height: 520 },
+            &[LAPTOP],
+        );
+        assert_eq!(clamped_x, 800);
+        let saved = record_clamp_shift(1060, clamped_x, 640, None);
+        assert!(saved.is_some());
+
+        // Collapsing back to 380 restores x = 1060 so the card does not drift.
+        let (restored_x, next_saved) = adjust_for_clamp_history(800, 380, saved);
+        assert_eq!(restored_x, 1060);
+        assert_eq!(next_saved, None);
+    }
+
+    #[test]
+    fn dragging_while_expanded_cancels_the_clamp_restore() {
+        let saved = record_clamp_shift(1060, 800, 640, None);
+        // Producer dragged the expanded card to x = 400 before closing the panel.
+        let (restored_x, next_saved) = adjust_for_clamp_history(400, 380, saved);
+        assert_eq!(restored_x, 400);
+        assert_eq!(next_saved, None);
     }
 }

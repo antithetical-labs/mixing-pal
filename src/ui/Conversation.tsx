@@ -2,7 +2,7 @@ import { ReportTarget } from "../model/reports";
 import { useBusyState, beginMutation } from "../model/updates";
 import { wireReady } from "../setup/step";
 import wireVersion from "../../shared/wire-version.json";
-import { Fragment, memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AccountState, canAsk, errorMessage } from "../model/account";
 import { checkinTarget } from "./checkin";
@@ -26,20 +26,20 @@ import { Note, emptyNote, mergeNote, noteDelta } from "../notes/note";
 import { moveLabel } from "../notes/move";
 import { Term, termsList } from "../notes/terms";
 import { Outcome, withTrackRead } from "../notes/outcomes";
-import { SetRow } from "./SetRow";
+import { SetPanel } from "./SetPanel";
 import { starterQuestions } from "./examples";
 import { GOAL_MAX_LENGTH } from "./goal";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
 
 const MAX_HISTORY_MESSAGES = 12;
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-function AttachFileIcon() {
-  return (
-    <svg className="card__bounce-icon" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M8.6 3.7L4.7 7.6a1.15 1.15 0 0 0 1.63 1.63l4.2-4.2a2.25 2.25 0 0 0-3.18-3.18L2.9 6.3a3.3 3.3 0 0 0 4.67 4.67l3.6-3.6" />
-    </svg>
-  );
+export interface SetContextSummary {
+  ready: boolean;
+  hasGoal: boolean;
+  hasBounce: boolean;
+  noteCount: number;
 }
 
 /** What a tappable term needs from the answer that holds it. */
@@ -248,19 +248,33 @@ export function Conversation({
   account,
   connected,
   liveAudio = null,
+  panelOpen = false,
+  references = [],
+  activeRefIds = [],
   activeReferences = [],
   refsSaveSeq = 0,
-  onOpenReferences,
+  onAddReference,
+  onToggleReference,
+  onUpdateReference,
+  onDeleteReference,
   onSyncActiveReferences,
+  onSetContextChange,
   onOpenSettings,
 }: {
   connected: boolean;
   state: SetState;
   liveAudio?: LiveAudioStatus | null;
+  panelOpen?: boolean;
+  references?: ReferenceSummary[];
+  activeRefIds?: string[];
   activeReferences?: ReferenceSummary[];
   refsSaveSeq?: number;
-  onOpenReferences?: () => void;
+  onAddReference?: () => Promise<void>;
+  onToggleReference?: (id: string) => Promise<void>;
+  onUpdateReference?: (id: string, name: string, note: string) => Promise<void>;
+  onDeleteReference?: (id: string) => Promise<void>;
   onSyncActiveReferences?: (ids: string[]) => void;
+  onSetContextChange?: (summary: SetContextSummary) => void;
   onTurnRunningChange: (running: boolean) => void;
   onAnswer: () => void;
   onReport?: (target: ReportTarget) => void;
@@ -618,6 +632,14 @@ export function Conversation({
     : { text: view.subscription_status === "trialing" || view.free_trial ? "Your trial usage is used up."
       : view.plan || view.comp ? "This month's usage is used up." : "Your pilot usage is used up.", settings: true };
   const loadingSet = key === null || (next !== null && classify(key, next, busy) === "switch");
+  const setReady = !loadingSet && goal !== null;
+  const hasGoal = goal !== null && goal.trim() !== "";
+  const hasBounce = bounce !== null;
+  const noteCount = note.bullets.length;
+
+  useIsomorphicLayoutEffect(() => {
+    onSetContextChange?.({ ready: setReady, hasGoal, hasBounce, noteCount });
+  }, [setReady, hasGoal, hasBounce, noteCount, onSetContextChange]);
 
   if (loadingSet) return <div className="card__body" role={loadError === null ? "status" : "alert"}>
     {loadError ?? (next === null
@@ -626,7 +648,7 @@ export function Conversation({
   </div>;
 
   if (goal === null) return (
-    <div className="set-row card__session-goal">
+    <div className="card__session-goal">
       <form onSubmit={(event) => { event.preventDefault(); finishGoal(goalDraft.trim()); }}>
         <h2>What are you making?</h2>
         <p>A goal helps tailor advice for this Live set. Change it anytime.</p>
@@ -643,28 +665,17 @@ export function Conversation({
   );
 
   return (
-    <>
-      {/* The set's row lives here, not in Card, because the note is this
-          component's state. Keyed on the thread key so a half-typed edit
-          cannot land in another set. */}
-      <SetRow
-        key={key === null ? "" : `${key.id ?? ""}:${key.path ?? ""}`}
-        goal={goal}
-        onGoalChange={changeGoal}
-        note={note}
-        onNoteChange={changeNote}
-        referenceCount={activeReferences.length}
-        onOpenReferences={onOpenReferences}
-      />
-      <div
-        ref={scrollBody}
-        className="card__body"
-        data-tauri-drag-region="false"
-        onScroll={(e) => {
-          const b = e.currentTarget;
-          pinned.current = b.scrollHeight - b.scrollTop - b.clientHeight <= 1;
-        }}
-      >
+    <div className="card__workspace">
+      <div className="card__chat">
+        <div
+          ref={scrollBody}
+          className="card__body"
+          data-tauri-drag-region="false"
+          onScroll={(e) => {
+            const b = e.currentTarget;
+            pinned.current = b.scrollHeight - b.scrollTop - b.clientHeight <= 1;
+          }}
+        >
         {saveError !== null && (
           <div className="card__error selectable" data-tauri-drag-region="false">
             {saveError}
@@ -756,60 +767,20 @@ export function Conversation({
         })()}
         {accessProblem && <div id="chat-access-status" className="card__access-status" role="status">{accessProblem.text}
           {accessProblem.settings && onOpenSettings && <> <button className="card__access-link" onClick={onOpenSettings}>Open Settings</button></>}</div>}
-        {bounce !== null && (
-          <div className="card__bounce-bar">
-            <div className="card__bounce-chip">
-              <button
-                type="button"
-                className="card__bounce-file"
-                disabled={busy || operations.install || pickingBounce}
-                aria-busy={pickingBounce || undefined}
-                onClick={() => void handlePickBounce()}
-                title={`Replace mix export (${bounce.name})`}
-              >
-                <AttachFileIcon />
-                <span className="card__bounce-name">{bounce.name}</span>
-              </button>
-              <button
-                type="button"
-                className="card__bounce-clear"
-                disabled={busy || operations.install || pickingBounce}
-                aria-label="Remove mix export"
-                title="Remove mix export"
-                onClick={() => void handleClearBounce()}
-              >
-                ×
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="card__composer">
-          <input
-            ref={inputRef}
-            className="card__input"
-            value={input}
-            disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
-            aria-label="Ask about the set"
-            placeholder={busy ? "Answering. Ask the next one after." : "Ask about the set…"}
-            aria-describedby={accessProblem ? "chat-access-status" : undefined}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && send()}
-            // A click counts too: after a send the input keeps focus, so no focus event follows.
-            onFocus={() => offerCheckin.current()}
-            onClick={() => offerCheckin.current()}
-          />
-          <button
-            type="button"
-            className={`card__attach${bounce !== null ? " card__attach--active" : ""}`}
-            disabled={busy || operations.install || pickingBounce}
-            aria-busy={pickingBounce || undefined}
-            aria-label={bounce === null ? "Attach mix export" : `Replace mix export (${bounce.name})`}
-            title={bounce === null ? "Attach an exported mix for audio analysis" : `Replace mix export (${bounce.name})`}
-            onClick={() => void handlePickBounce()}
-          >
-            <AttachFileIcon />
-          </button>
-        </div>
+        <input
+          ref={inputRef}
+          className="card__input"
+          value={input}
+          disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
+          aria-label="Ask about the set"
+          placeholder={busy ? "Answering. Ask the next one after." : "Ask about the set…"}
+          aria-describedby={accessProblem ? "chat-access-status" : undefined}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && send()}
+          // A click counts too: after a send the input keeps focus, so no focus event follows.
+          onFocus={() => offerCheckin.current()}
+          onClick={() => offerCheckin.current()}
+        />
         {/* Permanent and non-dismissible. From here the app can state wrong
             things fluently, in prose, about the producer's music, and it cannot hear
             any of it. */}
@@ -824,6 +795,29 @@ export function Conversation({
           })()}
         </div>
       </div>
-    </>
+      </div>
+      {/* Keep SetPanel mounted once the set is ready so closing the panel or
+          opening Settings never drops half-typed drafts or in-flight analysis. */}
+      <SetPanel
+        key={key === null ? "" : `${key.id ?? ""}:${key.path ?? ""}`}
+        open={panelOpen}
+        goal={goal}
+        onGoalChange={changeGoal}
+        bounce={bounce}
+        pickingBounce={pickingBounce}
+        bounceDisabled={busy || operations.install}
+        onPickBounce={handlePickBounce}
+        onClearBounce={handleClearBounce}
+        references={references}
+        activeRefIds={activeRefIds}
+        busy={busy}
+        onAddReference={onAddReference}
+        onToggleReference={onToggleReference}
+        onUpdateReference={onUpdateReference}
+        onDeleteReference={onDeleteReference}
+        note={note}
+        onNoteChange={changeNote}
+      />
+    </div>
   );
 }

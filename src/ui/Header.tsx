@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { BrandMark } from "./BrandMark";
 import { LiveAudioStatus } from "../model/liveAudio";
 
@@ -13,9 +14,18 @@ function ListenIcon() {
   );
 }
 
+function PanelIcon() {
+  return (
+    <svg className="card__panel-icon" viewBox="0 0 12 12" aria-hidden="true">
+      <rect x="1.5" y="2" width="9" height="8" rx="1.5" />
+      <line x1="7.5" y1="2" x2="7.5" y2="10" />
+    </svg>
+  );
+}
+
 /**
  * The top bar: the mark, the Live connection, an optional quiet Live Listening
- * toggle (macOS 14.2+), and the collapse chevron.
+ * toggle (macOS 14.2+), an optional Set panel toggle, and the collapse chevron.
  *
  * The connection is a dot with the word "Live" beside it. A dot alone
  * asked the producer to guess what it measured; the word says which connection,
@@ -29,6 +39,12 @@ export function Header({
   liveAudio = null,
   togglingLiveAudio = false,
   onToggleLiveAudio,
+  showPanelToggle = false,
+  panelOpen = false,
+  panelActive = false,
+  panelTitle,
+  panelToggleRef,
+  onTogglePanel,
 }: {
   connected: boolean;
   onCollapse: () => void;
@@ -36,6 +52,12 @@ export function Header({
   liveAudio?: LiveAudioStatus | null;
   togglingLiveAudio?: boolean;
   onToggleLiveAudio?: () => void;
+  showPanelToggle?: boolean;
+  panelOpen?: boolean;
+  panelActive?: boolean;
+  panelTitle?: string;
+  panelToggleRef?: RefObject<HTMLButtonElement | null>;
+  onTogglePanel?: () => void;
 }) {
   const showListen = showConnection && connected && liveAudio?.supported === true && onToggleLiveAudio !== undefined;
   const listenLabel = !liveAudio?.enabled
@@ -82,6 +104,21 @@ export function Header({
         >
           <ListenIcon />
           <span>{listenLabel}</span>
+        </button>
+      )}
+      {showPanelToggle && onTogglePanel !== undefined && (
+        <button
+          ref={panelToggleRef}
+          type="button"
+          className={`card__panel-toggle${panelOpen ? " card__panel-toggle--open" : ""}`}
+          aria-expanded={panelOpen}
+          aria-controls="set-panel"
+          onClick={onTogglePanel}
+          title={panelTitle ?? (panelOpen ? "Hide set panel" : "Show set panel")}
+        >
+          <PanelIcon />
+          <span>Set</span>
+          {panelActive && <span className="card__panel-dot" aria-hidden="true" />}
         </button>
       )}
       <button className="card__chevron" onClick={onCollapse} title="Collapse">

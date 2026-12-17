@@ -18,6 +18,24 @@ import { SetupFacts, SetupStep, currentStep, needsSetup, wireReady } from "./set
 import { loadSetupDone, saveSetupDone } from "./setup/setupDone";
 import { useAccount } from "./model/account";
 
+const PANEL_OPEN_KEY = "copilot.setPanelOpen";
+
+function loadPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(PANEL_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function savePanelOpen(open: boolean): void {
+  try {
+    localStorage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Best-effort only.
+  }
+}
+
 export default function App() {
   const busy = useRef(createBusyState()).current;
   const updates = useUpdates(busy);
@@ -34,6 +52,15 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsOpenRef = useRef(false);
   settingsOpenRef.current = settingsOpen;
+  const [panelOpen, setPanelOpenState] = useState(loadPanelOpen);
+  const setPanelOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setPanelOpenState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      savePanelOpen(resolved);
+      return resolved;
+    });
+  }, []);
+  const [canShowPanel, setCanShowPanel] = useState(false);
 
   const dispatch = useCallback((event: ModeEvent) => {
     setMode((current) => nextMode(current, event));
@@ -76,6 +103,7 @@ export default function App() {
   }, []);
 
   const connected = lastSeen !== null && Date.now() - lastSeen <= STALE_MS;
+  const panelVisible = panelOpen && !settingsOpen && connected && canShowPanel;
 
   const [folder, setFolder] = useState("");
   const [connectorInstalled, setConnectorInstalled] = useState<boolean | null>(null);
@@ -203,19 +231,24 @@ export default function App() {
     };
   }, [dispatch]);
 
+  const expanded = view === "card" && panelVisible;
+  const expandedRef = useRef(false);
+  expandedRef.current = expanded;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      // One step back at a time: Escape leaves Settings before it leaves
-      // the card.
+      // One step back at a time: Escape leaves Settings, then the Set panel,
+      // before collapsing the card to the pill.
       if (settingsOpenRef.current) setSettingsOpen(false);
+      else if (expandedRef.current) setPanelOpen(false);
       else dispatch({ type: "escape" });
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [dispatch]);
+  }, [dispatch, setPanelOpen]);
 
   // The card's ceiling is one number, owned by MODE_GEOMETRY and published
   // to CSS here. Card.css used to say 100vh, which clamped the card to the
@@ -238,14 +271,16 @@ export default function App() {
         geometry.height ?? Math.min(element.scrollHeight, geometry.maxHeight ?? Infinity),
       );
       setMeasured((prev) =>
-        prev !== null && prev.view === view && prev.height === height ? prev : { view, height },
+        prev !== null && prev.view === view && prev.height === height && (prev.expanded ?? false) === expanded
+          ? prev
+          : { view, height, expanded },
       );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [view]);
+  }, [view, expanded]);
 
   // Resize before the frame paints, so the window never shows a card at
   // the pill's size or the reverse.
@@ -260,13 +295,13 @@ export default function App() {
     // Returns null while `measured` still describes the mode we just left --
     // applying it there resized the incoming window to the outgoing
     // content, one visibly wrong frame per transition. See geometryApply.
-    const apply = geometryApply(view, measured, centredFor.current);
+    const apply = geometryApply(view, measured, centredFor.current, expanded);
     if (apply === null) return;
     centredFor.current = view;
     invoke("set_window_mode", apply).catch((err) =>
       console.error("failed to apply window mode", err),
     );
-  }, [view, measured]);
+  }, [view, measured, expanded]);
 
   const trackNames = Object.keys(state.tracks)
     .map(Number)
@@ -320,6 +355,9 @@ export default function App() {
           onShowSetup={setForcedStep}
           settingsOpen={settingsOpen}
           onCloseSettings={() => setSettingsOpen(false)}
+          panelOpen={panelOpen}
+          onTogglePanel={() => setPanelOpen((open) => !open)}
+          onCanShowPanelChange={setCanShowPanel}
         />
       </div>
       {view === "pill" && (
