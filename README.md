@@ -1,14 +1,22 @@
 # Mixing Pal
 
-A desktop copilot for producers working in Ableton Live. It reads the set the
-producer has open and answers questions about it in plain language. The
-producer can ask what is fighting what instead of soloing twelve tracks to
-find out.
+Read-only desktop mentor for Ableton Live 12 on macOS. It reads your open Live
+set, measures live or bounced audio locally, and answers mixing and arrangement
+questions in plain language without editing your project.
 
-It is a macOS app, built and verified against Ableton Live 12 (Lite, Intro,
-Standard and Suite; no Max for Live needed). The signed, notarized macOS build
-with a 7-day free trial is at [mixingpal.com](https://mixingpal.com), or you
-can run it from source with your own model key below.
+**[Download for macOS (.dmg)](https://api.mixingpal.com/v1/downloads/stable/macos)**
+· [Watch 30s demo](https://mixingpal.com/#console)
+· [Plans & 7-day free trial](https://mixingpal.com/#plans)
+· [Run from source (BYOK)](#run-it-from-source)
+
+- **Requirements:** macOS (Apple silicon or Intel) and Ableton Live 12 (Lite,
+  Intro, Standard, or Suite; no Max for Live needed). Live audio tap needs
+  macOS 14.2+; set reading and bounce analysis work on macOS 11+.
+- **Signed build:** Apple-notarized universal `.dmg` with a 7-day free trial
+  and no card required, or build locally from this MIT repo with your own API
+  key.
+
+![Mixing Pal floating beside an open Ableton Live 12 set](https://mixingpal.com/mixingpal-hero-demo-poster.jpg)
 
 ## What the model sees
 
@@ -33,10 +41,20 @@ detail, track overview, the mixer, clips, clip notes, the arrangement,
 arrangement notes, selected clip (with Drum Rack pad names), selected device,
 device chains, device parameters, rack contents, samples, local bounce spectral
 analysis, optional passive live audio capture (macOS 14.2+ CoreAudio tap), and
-local reference track profiles. All audio analysis runs locally on the
-producer's machine and sends only numeric measurements of loudness (LUFS/RMS),
-pitch, 7-band spectrum, low-end peak Hz and stereo width. Audio files never
-leave the Mac, and the connector never writes to the set.
+local reference track profiles.
+
+All audio analysis runs locally on your Mac and sends only numeric measurements
+of loudness (LUFS/RMS), pitch, 7-band spectrum, low-end peak Hz, and stereo
+width. Audio files never leave your Mac, and the connector never writes to the
+set.
+
+### Verify it in the code
+
+- Read-only Live connector: [`remote-script/`](remote-script/)
+- Local CoreAudio tap and DSP measurement:
+  [`src-tauri/src/audio_tap/`](src-tauri/src/audio_tap/) and
+  [`src-tauri/src/analysis/`](src-tauri/src/analysis/)
+- All sixteen read-only tool handlers: [`src-tauri/src/tools/`](src-tauri/src/tools/)
 
 ## How it fits together
 
