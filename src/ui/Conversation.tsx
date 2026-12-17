@@ -483,7 +483,7 @@ export function Conversation({
       setSaveError(null);
       persist(keyRef.current, threadRef.current, noteRef.current);
     } catch (e) {
-      setSaveError(typeof e === "string" ? e : `Could not attach bounce: ${String(e)}`);
+      setSaveError(typeof e === "string" ? e : `Could not attach mix export: ${String(e)}`);
     } finally {
       setPickingBounce(false);
     }
@@ -497,7 +497,7 @@ export function Conversation({
       setSaveError(null);
       persist(keyRef.current, threadRef.current, noteRef.current);
     } catch (e) {
-      setSaveError(`Could not remove bounce: ${String(e)}`);
+      setSaveError(`Could not remove mix export: ${String(e)}`);
     }
   }
 
@@ -651,7 +651,7 @@ export function Conversation({
     <div className="card__session-goal">
       <form onSubmit={(event) => { event.preventDefault(); finishGoal(goalDraft.trim()); }}>
         <h2>What are you making?</h2>
-        <p>A goal helps tailor advice for this Live set. Change it anytime.</p>
+        <p>A goal helps tailor advice for this Live set. Change it anytime under Set.</p>
         <label htmlFor="session-goal" className="card__label card__session-goal-label">Goal (optional)</label>
         <input id="session-goal" className="card__input" value={goalDraft}
           maxLength={GOAL_MAX_LENGTH}
@@ -692,7 +692,7 @@ export function Conversation({
             built from the producer's set and land on what the reads answer well. */}
         {thread.length === 0 && recap === null && waiting === null && (
           <div className="card__empty">
-            <div className="card__empty-line">Ask about the set you have open. Try one:</div>
+            <div className="card__empty-line">Ask about the set you have open. Pick one, then press Return:</div>
             {starterQuestions(state).map((q) => (
               <button
                 key={q}
@@ -706,6 +706,11 @@ export function Conversation({
                 {q}
               </button>
             ))}
+            {liveAudio?.supported && !liveAudio.enabled && (
+              <div className="card__empty-hint">
+                Want me to hear it? Turn on Listen above, then press Play in Live.
+              </div>
+            )}
           </div>
         )}
         {thread.map((x, i) => i < folded ? null : (
@@ -781,9 +786,8 @@ export function Conversation({
           onFocus={() => offerCheckin.current()}
           onClick={() => offerCheckin.current()}
         />
-        {/* Permanent and non-dismissible. From here the app can state wrong
-            things fluently, in prose, about the producer's music, and it cannot hear
-            any of it. */}
+        {/* Permanent and non-dismissible. Even with Live reads and local audio
+            measurements, the model can still get things wrong. */}
         <div className="card__disclaimer">
           AI can make mistakes.
           {onReport && (() => {

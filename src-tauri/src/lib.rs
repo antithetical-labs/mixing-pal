@@ -1383,8 +1383,11 @@ pub fn run() {
             report_list,
             report_delete,
             window::set_window_mode,
+            window::focus_window,
             install::connector_status,
             install::install_connector,
+            install::pick_user_library,
+            install::open_ableton_live,
             install::live_is_running
         ])
         .setup(|app| {

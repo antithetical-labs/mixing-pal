@@ -9,6 +9,7 @@ import {
 import { AccountState } from "../model/account";
 import { ExperienceState } from "../model/experience";
 import { AccountPanel } from "../ui/AccountPanel";
+import { ConnectionStatus } from "../ui/Connection";
 
 const TICK: Record<SetupStep, number> = {
   account: 0,
@@ -25,24 +26,43 @@ export function Setup({
   experience,
   step,
   folder,
+  userLibrary = null,
+  liveRunning = false,
+  restartingLive = false,
+  connectionStatus = null,
+  liveAudioSupported = true,
   trackCount,
   trackNames,
   onFactsChanged,
+  onChangeLibrary,
   onExit,
 }: {
   account: AccountState;
   experience: ExperienceState;
   step: SetupStep;
   folder: string;
+  userLibrary?: string | null;
+  liveRunning?: boolean;
+  restartingLive?: boolean;
+  connectionStatus?: ConnectionStatus | null;
+  liveAudioSupported?: boolean;
   trackCount: number;
   trackNames: string[];
   onFactsChanged: () => void;
+  onChangeLibrary?: () => void;
   /** Present only when the producer opened setup from a banner rather than because
       first run is unfinished. Then this is their way back to the card. */
   onExit?: () => void;
 }) {
   const here = TICK[step];
-  const ticks = step === "plan" ? [0, 1, 2, 3] : [0, 1, 2];
+  // Once signed in, whether the producer will see the plan step is already known.
+  // Show an honest total from step 2 onward so a fourth tick never appears as a surprise.
+  const signedIn =
+    account.view !== null && !["signed_out", "invitation_required"].includes(account.view.access);
+  const hasAccess =
+    account.view?.access === "active" || account.view?.access === "development";
+  const totalSteps = step === "plan" || (signedIn && !hasAccess) ? 4 : 3;
+  const ticks = totalSteps === 4 ? [0, 1, 2, 3] : [0, 1, 2];
 
   return (
     <div className="setup" data-tauri-drag-region>
@@ -59,19 +79,43 @@ export function Setup({
       {/* "done" is deliberately absent: App finishes setup rather than
           rendering it, so this component never sees that step. */}
       <div className="setup__main">
-        {step === "install" && <InstallScreen folder={folder} onInstalled={onFactsChanged} />}
-        {step === "open_live" && <OpenLiveScreen />}
-        {step === "control_surface" && <ControlSurfaceScreen folder={folder} />}
+        {step === "install" && (
+          <InstallScreen
+            folder={folder}
+            userLibrary={userLibrary}
+            totalSteps={totalSteps}
+            onInstalled={onFactsChanged}
+          />
+        )}
+        {step === "open_live" && (
+          <OpenLiveScreen
+            liveRunning={liveRunning}
+            restarting={restartingLive}
+            connectionStatus={connectionStatus}
+            totalSteps={totalSteps}
+          />
+        )}
+        {step === "control_surface" && (
+          <ControlSurfaceScreen
+            folder={folder}
+            userLibrary={userLibrary}
+            connectionStatus={connectionStatus}
+            totalSteps={totalSteps}
+            onChangeLibrary={onChangeLibrary}
+          />
+        )}
         {step === "connected" && (
           <ConnectedScreen
             trackCount={trackCount}
             trackNames={trackNames}
             experience={experience}
+            liveAudioSupported={liveAudioSupported}
+            totalSteps={totalSteps}
           />
         )}
         {step === "account" && (
           <>
-            <div className="setup__label">Step 1 of 3</div>
+            <div className="setup__label">Step 1 of {totalSteps}</div>
             <AccountPanel account={account} onboarding />
           </>
         )}

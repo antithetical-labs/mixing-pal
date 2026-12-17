@@ -10,9 +10,14 @@ export type SetupStep =
 export interface SetupFacts {
   connectorInstalled: boolean;
   connectorCurrent: boolean;
+  /** True after copying the connector while Live was running, until Live quits
+      and restarts or matching traffic arrives. */
   connectorCopied?: boolean;
   liveRunning: boolean;
   deltasArriving: boolean;
+  /** True once Live has been seen connected in this setup session, so quitting
+      Live during Checkout does not bounce the producer off the plan screen. */
+  everConnected?: boolean;
   /** Signed in, with or without a plan. */
   hasAccount: boolean;
   /** A plan, a trial, or pilot access. */
@@ -40,6 +45,8 @@ export function currentStep(facts: SetupFacts): SetupStep {
 
   if (facts.connectorCopied && (!facts.connectorCurrent || !facts.deltasArriving)) return "open_live";
   if (!facts.connectorInstalled || !facts.connectorCurrent) return "install";
+
+  if (facts.everConnected && facts.experienceChosen && !facts.hasAccess) return "plan";
 
   // Deltas are the only real evidence that the whole chain works. A
   // process check that fails on some machine must never strand someone

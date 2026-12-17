@@ -168,3 +168,25 @@ it("waits for Live after copying a repair, and finishes only after matching traf
   expect(currentStep({ ...repaired, connectorCurrent: true })).toBe("open_live");
   expect(currentStep({ ...repaired, connectorCurrent: true, deltasArriving: true })).toBe("done");
 });
+
+it("holds the plan step if Live quits or pauses during Checkout", () => {
+  expect(
+    currentStep({
+      ...DONE,
+      hasAccess: false,
+      everConnected: true,
+      deltasArriving: false,
+      liveRunning: false,
+    }),
+  ).toBe("plan");
+  // Without having connected yet, Live setup still runs first.
+  expect(
+    currentStep({
+      ...DONE,
+      hasAccess: false,
+      everConnected: false,
+      deltasArriving: false,
+      liveRunning: false,
+    }),
+  ).toBe("open_live");
+});

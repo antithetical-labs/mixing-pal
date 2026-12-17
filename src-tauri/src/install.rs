@@ -1,5 +1,38 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+const USER_LIBRARY_FILE: &str = "user_library.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedLibrary {
+    path: String,
+}
+
+fn load_saved_user_library(config_dir: &Path) -> Option<PathBuf> {
+    let raw = std::fs::read_to_string(config_dir.join(USER_LIBRARY_FILE)).ok()?;
+    let saved: SavedLibrary = serde_json::from_str(&raw).ok()?;
+    let trimmed = saved.path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    path.is_dir().then_some(path)
+}
+
+fn save_user_library(config_dir: &Path, path: &Path) {
+    let _ = std::fs::create_dir_all(config_dir);
+    let body = serde_json::json!({ "path": path.display().to_string() }).to_string();
+    let _ = crate::threads::write_atomically(&config_dir.join(USER_LIBRARY_FILE), &body);
+}
+
+fn resolve_user_library(config_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) = config_dir {
+        if let Some(saved) = load_saved_user_library(dir) {
+            return Some(saved);
+        }
+    }
+    default_user_library()
+}
 
 /// Mirrors `remote-script/<folder>/` into the installed location.
 ///
@@ -76,10 +109,9 @@ pub struct ConnectorStatus {
     pub user_library: Option<String>,
 }
 
-#[tauri::command]
-pub fn connector_status() -> ConnectorStatus {
+fn connector_status_for(config_dir: Option<&Path>) -> ConnectorStatus {
     let folder = crate::connector::folder().to_string();
-    let library = default_user_library();
+    let library = resolve_user_library(config_dir);
     // Not `is_dir()` on the folder: sync_dir creates the destination before
     // it copies, so a permission error or an interrupted copy leaves a
     // directory that exists but has nothing useful in it. Testing for the
@@ -101,6 +133,13 @@ pub fn connector_status() -> ConnectorStatus {
         installed,
         user_library: library.map(|p| p.display().to_string()),
     }
+}
+
+#[tauri::command]
+pub fn connector_status(app: tauri::AppHandle) -> ConnectorStatus {
+    use tauri::Manager;
+    let config_dir = app.path().app_config_dir().ok();
+    connector_status_for(config_dir.as_deref())
 }
 
 #[derive(Debug, Serialize)]
@@ -132,23 +171,31 @@ fn connector_source(app: &tauri::AppHandle) -> PathBuf {
 /// Copies the connector into the User Library.
 ///
 /// `user_library` overrides the default path, for the producer who moved
-/// theirs. The frontend sends null unless the producer typed one.
+/// theirs. The chosen folder is persisted so `connector_status` and future
+/// reinstalls keep checking the same location.
 #[tauri::command]
 pub fn install_connector(
     app: tauri::AppHandle,
     user_library: Option<String>,
 ) -> Result<InstallReport, String> {
-    let library = match user_library {
+    use tauri::Manager;
+    let config_dir = app.path().app_config_dir().ok();
+    let custom_override = user_library
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let library = match custom_override {
         Some(raw) => {
-            let path = PathBuf::from(raw.trim());
+            let path = PathBuf::from(raw);
             if !path.is_dir() {
                 return Err(format!("There's no folder at {}.", path.display()));
             }
             path
         }
-        None => default_user_library().ok_or_else(|| {
+        None => resolve_user_library(config_dir.as_deref()).ok_or_else(|| {
             "Couldn't find your Ableton User Library where Live usually keeps it. \
-             In Live, open Preferences → Library to see where yours is."
+             In Live, open Settings → Library to see where yours is."
                 .to_string()
         })?,
     };
@@ -157,7 +204,81 @@ pub fn install_connector(
     sync_dir(&connector_source(&app), &dest, &["logs", "__pycache__"])
         .map_err(|e| format!("Couldn't install the connector: {e}"))?;
 
+    if let (Some(_), Some(dir)) = (custom_override, config_dir.as_deref()) {
+        save_user_library(dir, &library);
+    }
+
     Ok(InstallReport { destination: dest.display().to_string() })
+}
+
+#[cfg(target_os = "macos")]
+fn choose_folder_macos(prompt: &str) -> Result<Option<String>, String> {
+    let script = format!(r#"POSIX path of (choose folder with prompt "{prompt}")"#);
+    let out = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|e| format!("Could not open the folder picker: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if stderr.contains("-128") || stderr.to_lowercase().contains("cancel") {
+            return Ok(None);
+        }
+        return Err("Could not open the folder picker.".into());
+    }
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((!path.is_empty()).then_some(path))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn choose_folder_macos(_prompt: &str) -> Result<Option<String>, String> {
+    Err("Choosing a folder is supported on macOS only.".into())
+}
+
+#[tauri::command]
+pub async fn pick_user_library() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(|| choose_folder_macos("Choose your Ableton User Library folder"))
+        .await
+        .map_err(|_| "Could not open the folder picker.".to_string())?
+}
+
+fn find_ableton_app_in(dir: &Path) -> Option<PathBuf> {
+    let mut live12: Vec<PathBuf> = Vec::new();
+    let mut other: Vec<PathBuf> = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else { continue };
+        if !name_str.starts_with("Ableton Live") || !name_str.ends_with(".app") {
+            continue;
+        }
+        if name_str.starts_with("Ableton Live 12") {
+            live12.push(entry.path());
+        } else {
+            other.push(entry.path());
+        }
+    }
+    live12.sort();
+    other.sort();
+    live12.into_iter().next().or_else(|| other.into_iter().next())
+}
+
+#[tauri::command]
+pub fn open_ableton_live() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let app_path = find_ableton_app_in(Path::new("/Applications")).ok_or_else(|| {
+            "Couldn't find Ableton Live in Applications. Open it from Spotlight or your Dock."
+                .to_string()
+        })?;
+        std::process::Command::new("/usr/bin/open")
+            .arg(&app_path)
+            .spawn()
+            .map_err(|e| format!("Could not open Ableton Live: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Opening Ableton Live is supported on macOS only.".into())
+    }
 }
 
 /// Whether Ableton Live is running right now.
@@ -362,5 +483,42 @@ mod tests {
         }
 
         assert_eq!(found, Some(library));
+    }
+
+    #[test]
+    fn custom_user_library_persists_and_counts_as_installed() {
+        let config_dir = scratch();
+        let custom_lib = scratch().join("ExternalUserLibrary");
+        std::fs::create_dir_all(&custom_lib).unwrap();
+        save_user_library(&config_dir, &custom_lib);
+
+        // Before the connector is copied into the custom library, status is false
+        // and reports the saved custom path.
+        let before = connector_status_for(Some(&config_dir));
+        assert!(!before.installed);
+        assert_eq!(before.user_library.as_deref(), Some(custom_lib.to_str().unwrap()));
+
+        // Once version.py exists under the custom library, connector_status sees it.
+        write(
+            &custom_lib
+                .join("Remote Scripts")
+                .join(crate::connector::folder())
+                .join("mixingpal/version.py"),
+            "WIRE_VERSION = 2",
+        );
+        let after = connector_status_for(Some(&config_dir));
+        assert!(after.installed);
+        assert_eq!(after.user_library.as_deref(), Some(custom_lib.to_str().unwrap()));
+    }
+
+    #[test]
+    fn find_ableton_app_prefers_live_12_over_older_versions() {
+        let apps = scratch();
+        std::fs::create_dir_all(apps.join("Ableton Live 11 Suite.app")).unwrap();
+        std::fs::create_dir_all(apps.join("Ableton Live 12 Suite.app")).unwrap();
+        assert_eq!(
+            find_ableton_app_in(&apps),
+            Some(apps.join("Ableton Live 12 Suite.app"))
+        );
     }
 }

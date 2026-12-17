@@ -225,6 +225,52 @@
   background: var(--accent);
 }
 
+.card__audio-primer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.card__audio-primer-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.card__audio-primer-go {
+  min-height: 24px;
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: var(--space-0-5) var(--space-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--surface);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.card__audio-primer-go:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.card__audio-primer-go:disabled {
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--text-faint);
+  opacity: 1;
+  cursor: default;
+}
+
 .card__audio-warn {
   display: flex;
   align-items: center;
@@ -356,6 +402,7 @@
 .card__input:focus-visible,
 .card__listen:focus-visible,
 .card__panel-toggle:focus-visible,
+.card__audio-primer-go:focus-visible,
 .card__audio-warn-action:focus-visible,
 .card__chevron:focus-visible,
 .card__dismiss:focus-visible,
@@ -520,6 +567,13 @@
   line-height: 1.5;
   color: var(--text-faint);
   margin: 0 0 var(--space-0-5);
+}
+
+.card__empty-hint {
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--text-faint);
+  margin-top: var(--space-1);
 }
 
 .card__example {

@@ -27,6 +27,23 @@ import {
 import { AccountPanel } from "./AccountPanel";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const LISTEN_PRIMED_KEY = "copilot.listenPrimed";
+
+function loadListenPrimed(): boolean {
+  try {
+    return localStorage.getItem(LISTEN_PRIMED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveListenPrimed(): void {
+  try {
+    localStorage.setItem(LISTEN_PRIMED_KEY, "1");
+  } catch {
+    // Best-effort only.
+  }
+}
 
 const EMPTY_SET_CONTEXT: SetContextSummary = {
   ready: false,
@@ -79,6 +96,9 @@ export function Card({
   const [report, setReport] = useState<(ReportTarget & { accountId: string; email: string }) | null>(null);
   const [liveAudio, setLiveAudio] = useState<LiveAudioStatus | null>(null);
   const [togglingLiveAudio, setTogglingLiveAudio] = useState(false);
+  const [listenPrimerOpen, setListenPrimerOpen] = useState(false);
+  const [listenError, setListenError] = useState<string | null>(null);
+  const [awaitingAudioSettings, setAwaitingAudioSettings] = useState(false);
   const [references, setReferences] = useState<ReferenceSummary[]>([]);
   const [activeRefIds, setActiveRefIds] = useState<string[]>([]);
   const activeRefIdsRef = useRef<string[]>([]);
@@ -170,17 +190,61 @@ export function Card({
     };
   }, [liveAudio?.enabled]);
 
-  async function toggleLiveAudio() {
+  useEffect(() => {
+    if (!listenPrimerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setListenPrimerOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [listenPrimerOpen]);
+
+  useEffect(() => {
+    if (!awaitingAudioSettings || !liveAudio?.enabled) return;
+    const onFocus = () => {
+      setAwaitingAudioSettings(false);
+      setLiveAudioEnabled(true)
+        .then((next) => {
+          if (next && typeof next.supported === "boolean") setLiveAudio(next);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [awaitingAudioSettings, liveAudio?.enabled]);
+
+  async function applyLiveAudio(enabled: boolean) {
     if (togglingLiveAudio || !liveAudio?.supported) return;
     setTogglingLiveAudio(true);
+    setListenError(null);
     try {
-      const next = await setLiveAudioEnabled(!liveAudio.enabled);
+      const next = await setLiveAudioEnabled(enabled);
       if (next && typeof next.supported === "boolean") setLiveAudio(next);
-    } catch {
-      // Ignore transient IPC errors; next status poll reconciles.
+    } catch (e) {
+      setListenError(typeof e === "string" ? e : `Could not change listening: ${String(e)}`);
     } finally {
       setTogglingLiveAudio(false);
     }
+  }
+
+  async function toggleLiveAudio() {
+    if (togglingLiveAudio || !liveAudio?.supported) return;
+    if (!liveAudio.enabled && !loadListenPrimed()) {
+      setListenPrimerOpen((open) => !open);
+      return;
+    }
+    setListenPrimerOpen(false);
+    await applyLiveAudio(!liveAudio.enabled);
+  }
+
+  async function confirmListenPrimer() {
+    saveListenPrimed();
+    setListenPrimerOpen(false);
+    await applyLiveAudio(true);
   }
   const openReport = account.view?.id && account.view.email ? (target: ReportTarget) =>
     setReport({ ...target, accountId: account.view!.id!, email: account.view!.email! }) : undefined;
@@ -233,9 +297,14 @@ export function Card({
   if (setContext.noteCount > 0) {
     contextParts.push(`${setContext.noteCount} note${setContext.noteCount === 1 ? "" : "s"}`);
   }
-  const panelTitle = `${panelVisible ? "Hide" : "Show"} set panel${
-    contextParts.length > 0 ? ` (${contextParts.join(", ")})` : ""
-  }`;
+  const panelTitle =
+    contextParts.length > 0
+      ? `${panelVisible ? "Hide" : "Show"} set panel (${contextParts.join(", ")})`
+      : panelVisible
+        ? "Hide set panel"
+        : "Goal, mix export, references, and notes for this set";
+
+  const audioErrorText = listenError ?? liveAudio?.error ?? null;
 
   // One drag mechanism for the whole card: everything inside drags the
   // window, except buttons, inputs, and summaries (Tauri blocks those
@@ -262,11 +331,46 @@ export function Card({
         panelToggleRef={panelToggleRef}
         onTogglePanel={onTogglePanel}
       />
-      {!needsAccount && connected && !settingsOpen && liveAudio?.enabled && liveAudio.permission_needed && (
+      {!needsAccount && connected && !settingsOpen && listenPrimerOpen && !liveAudio?.enabled && (
+        <div className="card__audio-primer" role="region" aria-label="Live listening permission">
+          <span>Listening stays on this Mac. macOS will ask once for System Audio Recording.</span>
+          <div className="card__audio-primer-actions">
+            <button
+              type="button"
+              className="card__audio-primer-go"
+              disabled={togglingLiveAudio}
+              onClick={() => void confirmListenPrimer()}
+            >
+              Continue
+            </button>
+            <button
+              type="button"
+              className="card__dismiss"
+              aria-label="Cancel listening"
+              onClick={() => setListenPrimerOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+      {!needsAccount && connected && !settingsOpen && audioErrorText !== null && (
+        <div className="card__audio-warn" role="alert">
+          <span>{audioErrorText}</span>
+        </div>
+      )}
+      {!needsAccount && connected && !settingsOpen && audioErrorText === null && liveAudio?.enabled && liveAudio.permission_needed && (
         <div className="card__audio-warn" role="status">
-          <span>No audio signal from Live. Allow System Audio Recording.</span>
-          <button type="button" className="card__audio-warn-action" onClick={() => void openAudioCaptureSettings()}>
-            System Settings
+          <span>I hear nothing from Live. Press Play, or allow System Audio Recording.</span>
+          <button
+            type="button"
+            className="card__audio-warn-action"
+            onClick={() => {
+              setAwaitingAudioSettings(true);
+              void openAudioCaptureSettings();
+            }}
+          >
+            Open System Settings
           </button>
         </div>
       )}
