@@ -305,12 +305,16 @@ export default function App() {
   }, [view, settingsOpen]);
 
   useEffect(() => {
-    const stop = listen("menu://settings", () => {
+    const stopSettings = listen("menu://settings", () => {
       setSettingsOpen(true);
       dispatch({ type: "settings_opened" });
     });
+    const stopShow = listen("menu://show", () => {
+      dispatch({ type: "pill_clicked" });
+    });
     return () => {
-      stop.then((unlisten) => unlisten());
+      stopSettings.then((unlisten) => unlisten());
+      stopShow.then((unlisten) => unlisten());
     };
   }, [dispatch]);
 

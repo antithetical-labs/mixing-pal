@@ -1316,15 +1316,22 @@ fn clear_trace(state: tauri::State<Arc<Mutex<Trace>>>) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-/// The macOS app menu with one addition: Settings…, ⌘, which opens the
-/// pane of model-calling fields that used to hide behind "What I can see".
-/// Those fields are not part of anyone's day, so they live where every Mac
-/// app keeps its preferences and nowhere on the card. The default menu is
-/// kept whole: it carries the Edit menu, without which ⌘C and ⌘V do
-/// nothing in a text field.
+/// The macOS application menu with one addition: Settings…, ⌘,. Under
+/// ActivationPolicy::Accessory the top menu bar is hidden, but NSApp.mainMenu
+/// stays installed so standard key equivalents (⌘C, ⌘V, ⌘A, ⌘Z, ⌘,, ⌘Q) keep
+/// working whenever the window is focused.
 const SETTINGS_MENU_ID: &str = "settings";
+#[cfg(target_os = "macos")]
+const TRAY_SHOW_ID: &str = "tray_show";
+#[cfg(target_os = "macos")]
+const TRAY_SETTINGS_ID: &str = "tray_settings";
+#[cfg(target_os = "macos")]
+const TRAY_QUIT_ID: &str = "tray_quit";
 /// Emitted to the window when the producer picks Settings…; App opens the pane.
 const SETTINGS_EVENT: &str = "menu://settings";
+/// Emitted when the producer reveals Mixing Pal from the menu-bar icon or Reopen.
+#[cfg(target_os = "macos")]
+const SHOW_EVENT: &str = "menu://show";
 
 fn install_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -1347,8 +1354,46 @@ fn install_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Installs the macOS menu-bar icon so Mixing Pal remains easy to reveal,
+/// configure, and quit while running under ActivationPolicy::Accessory (which
+/// allows floating over full-screen Ableton Live Spaces without a Dock icon).
+#[cfg(target_os = "macos")]
+fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::TrayIconBuilder;
+    let show = MenuItem::with_id(app, TRAY_SHOW_ID, "Show Mixing Pal", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, TRAY_SETTINGS_ID, "Settings…", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit Mixing Pal", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &settings, &separator, &quit])?;
+
+    TrayIconBuilder::with_id("main-tray")
+        .icon(tauri::include_image!("icons/tray-template.png"))
+        .icon_as_template(true)
+        .tooltip("Mixing Pal")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            TRAY_SHOW_ID => {
+                let _ = window::reveal_main_window(app);
+                let _ = app.emit(SHOW_EVENT, ());
+            }
+            TRAY_SETTINGS_ID => {
+                let _ = window::reveal_main_window(app);
+                let _ = app.emit(SETTINGS_EVENT, ());
+            }
+            TRAY_QUIT_ID => {
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             updates::check_update,
@@ -1407,6 +1452,11 @@ pub fn run() {
             app.manage(updates::Updates::load(app.path().app_config_dir()?));
             let handle = app.handle().clone();
             install_menu(&handle)?;
+            #[cfg(target_os = "macos")]
+            install_tray(&handle)?;
+            if let Some(main) = app.get_webview_window("main") {
+                window::apply_space_behavior(&main, true);
+            }
             let coalescer = Arc::new(Mutex::new(Coalescer::new()));
             // Managed state so the `snapshot` command can reach the same
             // coalescer the receive loop feeds.
@@ -1669,8 +1719,23 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    // Apply Accessory before `app.run()` so tao enters applicationDidFinishLaunching
+    // directly in Accessory mode rather than flashing Regular -> Accessory.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            let _ = window::reveal_main_window(app);
+            let _ = app.emit(SHOW_EVENT, ());
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
 }
 
 /// Resends every `SINGLETON_SUBSCRIPTIONS` address once
