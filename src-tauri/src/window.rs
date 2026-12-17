@@ -127,6 +127,41 @@ fn record_clamp_shift(
     }
 }
 
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn mp_window_set_space_behavior(ns_window_ptr: *mut std::ffi::c_void, floating_overlay: bool);
+    #[cfg(test)]
+    fn mp_window_compute_collection_behavior(current: u64, floating_overlay: bool) -> u64;
+    #[cfg(test)]
+    fn mp_window_behavior_can_join_all_spaces() -> u64;
+    #[cfg(test)]
+    fn mp_window_behavior_move_to_active_space() -> u64;
+    #[cfg(test)]
+    fn mp_window_behavior_full_screen_primary() -> u64;
+    #[cfg(test)]
+    fn mp_window_behavior_full_screen_auxiliary() -> u64;
+    #[cfg(test)]
+    fn mp_window_behavior_full_screen_none() -> u64;
+}
+
+/// Configures macOS Space behavior so floating modes (Pill / Card) stay visible
+/// across every desktop Space and over native full-screen Ableton Live Spaces,
+/// while Setup stays scoped to its normal desktop Space.
+pub fn apply_space_behavior(window: &tauri::WebviewWindow, floating_overlay: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(ns_window) = window.ns_window() {
+            unsafe {
+                mp_window_set_space_behavior(ns_window, floating_overlay);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, floating_overlay);
+    }
+}
+
 /// Applies a window geometry.
 ///
 /// Every field comes from the frontend, because src/ui/windowMode.ts's
@@ -160,11 +195,16 @@ pub fn set_window_mode(
         .set_always_on_top(always_on_top)
         .map_err(|e| e.to_string())?;
 
+    apply_space_behavior(&window, always_on_top);
+
     if center {
         if let Ok(mut guard) = LAST_CLAMP.lock() {
             *guard = None;
         }
         window.center().map_err(|e| e.to_string())?;
+        // Entering Setup from a floating card on a full-screen Space clears
+        // FullScreenAuxiliary; reveal the window so Setup always surfaces.
+        let _ = reveal_main_window(&app);
         return Ok(());
     }
 
@@ -261,14 +301,27 @@ pub fn set_window_mode(
     Ok(())
 }
 
+/// Unhides the application (recovering from ⌘H or Hide Others on macOS), then
+/// unminimizes, shows, and focuses the main window. Used by the menu-bar tray
+/// icon, macOS Reopen events, and setup's connect transition.
+pub fn reveal_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.show();
+    }
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "no main window".to_string())?;
+    let _ = window.unminimize();
+    let _ = window.show();
+    window.set_focus().map_err(|e| e.to_string())
+}
+
 /// Brings the main window to the front when setup transitions to Connected
 /// while the producer is in Ableton Live's Settings window.
 #[tauri::command]
 pub fn focus_window(app: tauri::AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "no main window".to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    reveal_main_window(&app)
 }
 
 #[cfg(test)]
@@ -422,5 +475,48 @@ mod tests {
         let offscreen = Rect { x: -2000, y: -2000, width: 380, height: 420 };
         // Overlap is 0 on both monitors, so the primary (first) monitor wins.
         assert_eq!(dock_right_position(offscreen, &[LAPTOP, EXTERNAL], 24, 40), (1036, 40));
+    }
+
+    #[test]
+    fn macos_info_plist_enables_lsuielement_for_fullscreen_spaces() {
+        let compact: String = include_str!("../Info.plist")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        assert!(
+            compact.contains("<key>LSUIElement</key><true/>"),
+            "Info.plist must set LSUIElement to true so macOS starts the app in Accessory mode for full-screen Spaces"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_collection_behavior_sets_fullscreen_auxiliary_and_clears_conflicts() {
+        unsafe {
+            let join_all = mp_window_behavior_can_join_all_spaces();
+            let move_active = mp_window_behavior_move_to_active_space();
+            let fs_primary = mp_window_behavior_full_screen_primary();
+            let fs_aux = mp_window_behavior_full_screen_auxiliary();
+            let fs_none = mp_window_behavior_full_screen_none();
+            let unrelated: u64 = 1 << 4; // NSWindowCollectionBehaviorStationary
+
+            // Entering floating overlay mode sets CanJoinAllSpaces | FullScreenAuxiliary,
+            // strips mutually exclusive flags, and preserves unrelated flags.
+            let starting = move_active | fs_primary | fs_none | unrelated;
+            let floating = mp_window_compute_collection_behavior(starting, true);
+            assert_eq!(floating & join_all, join_all);
+            assert_eq!(floating & fs_aux, fs_aux);
+            assert_eq!(floating & move_active, 0);
+            assert_eq!(floating & fs_primary, 0);
+            assert_eq!(floating & fs_none, 0);
+            assert_eq!(floating & unrelated, unrelated);
+
+            // Leaving floating overlay mode (Setup) clears CanJoinAllSpaces | FullScreenAuxiliary
+            // while keeping unrelated bits intact.
+            let setup = mp_window_compute_collection_behavior(floating, false);
+            assert_eq!(setup & join_all, 0);
+            assert_eq!(setup & fs_aux, 0);
+            assert_eq!(setup & unrelated, unrelated);
+        }
     }
 }
