@@ -25,8 +25,32 @@ const BILLING_TIMEOUT: Duration = Duration::from_secs(45);
 fn request_timeout(path: &str) -> Option<Duration> {
     if path.ends_with("/completions") { None }
     else if path.starts_with("/v1/billing/") { Some(BILLING_TIMEOUT) }
-    else if path == "/health" { Some(Duration::from_secs(5)) }
+    else if path == "/health" || path.starts_with("/v1/telemetry/") { Some(Duration::from_secs(5)) }
     else { Some(Duration::from_secs(15)) }
+}
+
+fn os_version_string() -> Option<String> {
+    static OS_VER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    OS_VER
+        .get_or_init(|| {
+            #[cfg(target_os = "macos")]
+            {
+                let out = std::process::Command::new("/usr/bin/sw_vers")
+                    .arg("-productVersion")
+                    .output()
+                    .ok()?;
+                if !out.status.success() {
+                    return None;
+                }
+                let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                (!ver.is_empty()).then(|| format!("macOS {ver}"))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                None
+            }
+        })
+        .clone()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +148,8 @@ pub struct Proxy {
     uploading: tokio::sync::Mutex<()>,
     reports: tokio::sync::Mutex<crate::reports::ReportStore>,
     report_uploading: tokio::sync::Mutex<()>,
+    install_id_path: PathBuf,
+    install_id: Mutex<Option<String>>,
 }
 
 impl Proxy {
@@ -152,6 +178,7 @@ impl Proxy {
                 pending_withdrawal: outbox_path.exists(), ..Outbox::default()
             });
         let reports = crate::reports::ReportStore::load(outbox_path.with_file_name("support-reports.json"));
+        let install_id_path = outbox_path.with_file_name("install-id");
         Self {
             client: Client::builder().connect_timeout(Duration::from_secs(10))
                 .timeout(COMPLETION_TIMEOUT).redirect(reqwest::redirect::Policy::none()).build()
@@ -163,6 +190,8 @@ impl Proxy {
             uploading: tokio::sync::Mutex::new(()),
             reports: tokio::sync::Mutex::new(reports),
             report_uploading: tokio::sync::Mutex::new(()),
+            install_id_path,
+            install_id: Mutex::new(None),
         }
     }
 
@@ -417,6 +446,44 @@ impl Proxy {
             self.save_outbox(&outbox)?;
         }
         Ok(())
+    }
+
+    fn install_id(&self) -> String {
+        let mut guard = self.install_id.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(id) = guard.as_ref() {
+            return id.clone();
+        }
+        if let Ok(raw) = std::fs::read_to_string(&self.install_id_path) {
+            let trimmed = raw.trim();
+            if Uuid::parse_str(trimmed).is_ok() {
+                let id = trimmed.to_string();
+                *guard = Some(id.clone());
+                return id;
+            }
+        }
+        let id = Uuid::new_v4().to_string();
+        if let Some(parent) = self.install_id_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = crate::threads::write_atomically(&self.install_id_path, &id);
+        *guard = Some(id.clone());
+        id
+    }
+
+    /// Best-effort, pseudonymous setup and Listen funnel telemetry.
+    /// Sends only step/event enums, install UUID, app version, and OS version —
+    /// never attaches the account session token or any Live set content.
+    pub async fn onboarding_event(&self, mut payload: Value) {
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("install_id".into(), Value::String(self.install_id()));
+            obj.insert("app_version".into(), Value::String(env!("CARGO_PKG_VERSION").into()));
+            if let Some(os) = os_version_string() {
+                obj.insert("os_version".into(), Value::String(os));
+            }
+        }
+        let _ = self
+            .request(Method::POST, "/v1/telemetry/onboarding", Some(payload), None)
+            .await;
     }
 
     pub async fn feedback(&self, turn_id: Uuid, payload: Value) -> Result<Value, ProxyError> {

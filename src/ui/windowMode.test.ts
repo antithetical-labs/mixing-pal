@@ -165,4 +165,15 @@ describe("geometryApply", () => {
       center: false,
     });
   });
+
+  it("passes dockRight on card entry only when requested", () => {
+    expect(geometryApply("card", CARD_MEASURED, null, false, true)).toEqual({
+      width: 380,
+      height: 400,
+      alwaysOnTop: true,
+      center: false,
+      dockRight: true,
+    });
+    expect(geometryApply("setup", { view: "setup", height: 680 }, null, false, true)?.dockRight).toBeUndefined();
+  });
 });

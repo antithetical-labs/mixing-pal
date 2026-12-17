@@ -70,12 +70,14 @@ it.each([
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.mocked(invoke).mockResolvedValue(null);
   let state = { ...emptySet(), setId: "original", setPath: "/old.als" };
-  const conversation = () => <Conversation state={state} connected account={account} onTurnRunningChange={() => {}} onAnswer={() => {}} />;
+  const conversation = () => <Conversation state={state} connected panelOpen account={account} onTurnRunningChange={() => {}} onAnswer={() => {}} />;
   const mounted = render(conversation());
   await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
   vi.mocked(invoke).mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
-  fireEvent.change(screen.getByLabelText("Goal (optional)"), { target: { value: "new goal" } });
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start chatting" })); });
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal…" }));
+  const goalField = screen.getByRole("textbox", { name: "Goal" });
+  fireEvent.change(goalField, { target: { value: "new goal" } });
+  await act(async () => { fireEvent.keyDown(goalField, { key: "Enter" }); });
   expect(screen.getByText(/Could not save this set's thread/)).toBeTruthy();
 
   state = { ...state, ...next };
@@ -353,7 +355,6 @@ describe("reporting a problem", () => {
     render(<Conversation state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }} connected account={account}
       onTurnRunningChange={() => {}} onAnswer={() => {}} onReport={onReport} />);
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
-    fireEvent.click(screen.getByRole("button", { name: "Start chatting" }));
     return onReport;
   }
   async function send(question: string) {
@@ -590,5 +591,56 @@ describe("bounce attachment in Set panel", () => {
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
     expect(screen.queryByText(/Patience_mix3\.wav/)).toBeNull();
     expect(screen.getByRole("button", { name: "Attach mix export" })).toBeTruthy();
+  });
+});
+
+describe("empty-state Listen CTA and audio-aware starter", () => {
+  const baseAudio = {
+    supported: true,
+    enabled: false,
+    listening: false,
+    hearing_audio: false,
+    permission_needed: false,
+    captures: [] as string[],
+  };
+
+  it("shows Turn on Listen when connected and Listen is off, and hides it when disconnected", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const onEnable = vi.fn();
+    const { rerender } = render(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected liveAudio={baseAudio} onEnableLiveAudio={onEnable}
+      account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Listen" }));
+    expect(onEnable).toHaveBeenCalledTimes(1);
+
+    rerender(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected={false} liveAudio={baseAudio} onEnableLiveAudio={onEnable}
+      account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    expect(screen.queryByRole("button", { name: "Turn on Listen" })).toBeNull();
+  });
+
+  it("swaps starter #3 to a by-ear balance question only after Live audio is heard", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const { rerender } = render(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected liveAudio={{ ...baseAudio, enabled: true, listening: true }}
+      account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+
+    expect(screen.queryByRole("button", { name: /what you just heard/ })).toBeNull();
+
+    rerender(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected liveAudio={{ ...baseAudio, enabled: true, listening: true, hearing_audio: true }}
+      account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    expect(screen.getByRole("button", { name: "How's the low end and balance in what you just heard?" })).toBeTruthy();
   });
 });

@@ -12,22 +12,13 @@ const DONE: SetupFacts = {
 };
 
 describe("currentStep", () => {
-  it("finishes after the Live connection is acknowledged", () => {
+  it("finishes after Live, experience, and account are ready", () => {
     expect(currentStep(DONE)).toBe("done");
   });
 
-  // The connected screen asks how the producer works; the choice is what finishes setup.
-  it("shows the connected screen until the producer picks a level, then finishes", () => {
-    expect(currentStep({ ...DONE, experienceChosen: false })).toBe("connected");
-    expect(currentStep(DONE)).toBe("done");
-  });
-
-  // Choosing in Settings while setup is open ends setup too: both read App's state.
-  it("finishes once a level exists, wherever the producer chose it", () => {
-    expect(currentStep({ ...DONE, experienceChosen: true })).toBe("done");
-  });
-
-  it("asks a new user to sign in before setting up Live", () => {
+  // Connect Live first so the producer sees Mixing Pal read their open set
+  // before we ever ask for an email.
+  it("starts a clean machine on Live install before asking to sign in", () => {
     expect(
       currentStep({
         connectorInstalled: false,
@@ -38,18 +29,29 @@ describe("currentStep", () => {
         hasAccess: false,
         experienceChosen: false,
       }),
-    ).toBe("account");
+    ).toBe("install");
   });
 
-  // A new user sees the app read their set before they are asked for a card.
-  it("asks for a plan only after the set is connected and a level is chosen", () => {
+  it("shows the connected screen until the producer picks a level, then asks to sign in", () => {
+    expect(currentStep({ ...DONE, hasAccount: false, hasAccess: false, experienceChosen: false })).toBe("connected");
+    expect(currentStep({ ...DONE, hasAccount: false, hasAccess: false })).toBe("account");
+    expect(currentStep(DONE)).toBe("done");
+  });
+
+  // Choosing in Settings while setup is open moves setup on too: both read App's state.
+  it("finishes once a level exists and access is granted, wherever the producer chose it", () => {
+    expect(currentStep({ ...DONE, experienceChosen: true })).toBe("done");
+  });
+
+  // A lapsed account without access sees the plan step only after Live, level, and sign-in.
+  it("asks for a plan only after Live is connected, a level is chosen, and the producer signed in", () => {
     expect(currentStep({ ...DONE, hasAccess: false })).toBe("plan");
-    expect(currentStep({ ...DONE, hasAccess: false, experienceChosen: false })).toBe("connected");
-    expect(currentStep({ ...DONE, hasAccess: false, connectorInstalled: false, deltasArriving: false })).toBe("install");
     expect(currentStep({ ...DONE, hasAccess: false, hasAccount: false })).toBe("account");
+    expect(currentStep({ ...DONE, hasAccess: false, hasAccount: false, experienceChosen: false })).toBe("connected");
+    expect(currentStep({ ...DONE, hasAccess: false, connectorInstalled: false, deltasArriving: false })).toBe("install");
   });
 
-  // Sharing is asked in the chat after the first rated move, so setup ends at the plan.
+  // Sharing is asked in the chat after the first rated move, so setup ends once access holds.
   it("finishes once there is access, with no sharing step", () => {
     expect(currentStep({ ...DONE, hasAccess: false })).toBe("plan");
     expect(currentStep(DONE)).toBe("done");
@@ -91,10 +93,6 @@ describe("currentStep", () => {
     ).toBe(false);
   });
 
-  it("asks for an account before Live setup", () => {
-    expect(currentStep({ ...DONE, hasAccount: false })).toBe("account");
-  });
-
   // The whole point of deriving rather than storing. The producer uninstalls the
   // connector months later; setup must reopen at install, not at done.
   it("reopens at install when a finished setup is later broken", () => {
@@ -114,13 +112,37 @@ describe("currentStep", () => {
     ).toBe("install");
   });
 
-  // Authentication is independent of Live, so it comes first.
-  it("asks for an account before showing the connection confirmation", () => {
+  it("holds Sign-in or Plan if Live quits or pauses after connecting", () => {
     expect(
-      currentStep({ ...DONE, experienceChosen: false, hasAccount: false }),
+      currentStep({
+        ...DONE,
+        hasAccount: false,
+        hasAccess: false,
+        everConnected: true,
+        deltasArriving: false,
+        liveRunning: false,
+      }),
     ).toBe("account");
+    expect(
+      currentStep({
+        ...DONE,
+        hasAccess: false,
+        everConnected: true,
+        deltasArriving: false,
+        liveRunning: false,
+      }),
+    ).toBe("plan");
+    // Without having connected yet, Live setup still runs first.
+    expect(
+      currentStep({
+        ...DONE,
+        hasAccess: false,
+        everConnected: false,
+        deltasArriving: false,
+        liveRunning: false,
+      }),
+    ).toBe("open_live");
   });
-
 });
 
 describe("needsSetup", () => {
@@ -166,27 +188,8 @@ it("waits for Live after copying a repair, and finishes only after matching traf
   const repaired = { ...DONE, connectorCopied: true, connectorCurrent: false, deltasArriving: false };
   expect(currentStep(repaired)).toBe("open_live");
   expect(currentStep({ ...repaired, connectorCurrent: true })).toBe("open_live");
+  // Even if the producer is signed out after a prior connection, a fresh
+  // connector copy requires restarting Live before continuing.
+  expect(currentStep({ ...repaired, connectorCurrent: true, hasAccount: false })).toBe("open_live");
   expect(currentStep({ ...repaired, connectorCurrent: true, deltasArriving: true })).toBe("done");
-});
-
-it("holds the plan step if Live quits or pauses during Checkout", () => {
-  expect(
-    currentStep({
-      ...DONE,
-      hasAccess: false,
-      everConnected: true,
-      deltasArriving: false,
-      liveRunning: false,
-    }),
-  ).toBe("plan");
-  // Without having connected yet, Live setup still runs first.
-  expect(
-    currentStep({
-      ...DONE,
-      hasAccess: false,
-      everConnected: false,
-      deltasArriving: false,
-      liveRunning: false,
-    }),
-  ).toBe("open_live");
 });

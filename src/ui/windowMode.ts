@@ -66,6 +66,7 @@ export type GeometryApply = {
   height: number;
   alwaysOnTop: boolean;
   center: boolean;
+  dockRight?: boolean;
 };
 
 /**
@@ -88,18 +89,21 @@ export function geometryApply(
   measured: Measured | null,
   centredFor: WindowMode | null,
   expanded = false,
+  dockRight = false,
 ): GeometryApply | null {
   const wantExpanded = view === "card" && expanded;
   if (measured === null || measured.view !== view || (measured.expanded ?? false) !== wantExpanded) {
     return null;
   }
   const geometry = MODE_GEOMETRY[view];
-  return {
+  const base: GeometryApply = {
     width: wantExpanded ? CARD_EXPANDED_WIDTH : geometry.width,
     height: measured.height,
     alwaysOnTop: geometry.alwaysOnTop,
     center: geometry.centered && centredFor !== view,
   };
+  if (view === "card" && dockRight) base.dockRight = true;
+  return base;
 }
 
 export type ModeEvent =

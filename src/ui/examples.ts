@@ -9,10 +9,11 @@ function realName(name: string | null | undefined): string | null {
 }
 
 /**
- * Three questions about the open set, each answerable from reads rather than by ear.
- * A click fills the input and leaves the send to the producer.
+ * Three questions about the open set, tailored to what Mixing Pal can inspect
+ * right now (switching starter #3 to a by-ear mix check once Listen has heard
+ * audio from Live). A click fills the input and leaves the send to the producer.
  */
-export function starterQuestions(state: SetState): string[] {
+export function starterQuestions(state: SetState, listening = false): string[] {
   const cues = [...state.cuePoints].sort((a, b) => a.time - b.time);
   const named = cues.filter((c) => c.name.trim() !== "");
   // A locator at the very start is usually "Intro"; a later one makes a better question.
@@ -21,9 +22,14 @@ export function starterQuestions(state: SetState): string[] {
   const track = trackName(state.selectedTrack)
     ?? Object.keys(state.tracks).map(Number).sort((a, b) => a - b).map(trackName).find((n) => n !== null)
     ?? null;
+  const third = listening
+    ? "How's the low end and balance in what you just heard?"
+    : cues.length === 0
+      ? "I'm stuck at 8 bars. How do I turn this into a full track?"
+      : "What should I work on next to finish this track?";
   return [
     section ? `What plays in ${section.name.trim()}, and what's missing?` : "What comes in when in the first 16 bars?",
     track ? `What's on the ${track} chain, and what would you try?` : "What's on the selected track's chain, and what would you try?",
-    cues.length === 0 ? "I'm stuck at 8 bars. How do I turn this into a full track?" : "What should I work on next to finish this track?",
+    third,
   ];
 }

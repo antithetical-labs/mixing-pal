@@ -6,6 +6,7 @@ import { deleteAccount, deleteShared, deleteTurn, event, feedback } from "./capt
 import { complete } from "./completion";
 import { ApiError, Env, MAX_FEEDBACK_BODY, json, privateHash, readJson } from "./env";
 import { maintain } from "./maintenance";
+import { recordOnboardingEvent } from "./onboarding";
 import { notifyReport } from "./report-email";
 import { submitReport, reportReceipt, deleteReport, requireReportAccess, MAX_REPORT_BODY } from "./reports";
 import { releaseRequest } from "./releases";
@@ -101,6 +102,13 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
   const release = await releaseRequest(request, env);
   if (release) return release;
   const ip = request.headers.get("cf-connecting-ip") ?? "local";
+  // Separate bucket before the general IP limiter so bursty setup telemetry
+  // never eats into chat or auth quota. Never reads or stores account identity.
+  if (url.pathname === "/v1/telemetry/onboarding" && request.method === "POST") {
+    await rateLimit(env, `telemetry-ip:${await privateHash(env.AUTH_SECRET, ip)}`, 60, 60_000);
+    await recordOnboardingEvent(env, await readJson(request, 2048), receivedAt);
+    return json({ ok: true });
+  }
   await rateLimit(env, `ip:${await privateHash(env.AUTH_SECRET, ip)}`, 120, 60_000);
   if (url.pathname === "/billing/done" && request.method === "GET") return billingDone(url);
   if (url.pathname.startsWith("/auth/")) return authRequest(request, env, url.pathname);

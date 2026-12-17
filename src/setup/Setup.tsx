@@ -12,11 +12,11 @@ import { AccountPanel } from "../ui/AccountPanel";
 import { ConnectionStatus } from "../ui/Connection";
 
 const TICK: Record<SetupStep, number> = {
-  account: 0,
-  install: 1,
-  open_live: 1,
-  control_surface: 1,
-  connected: 2,
+  install: 0,
+  open_live: 0,
+  control_surface: 0,
+  connected: 1,
+  account: 2,
   plan: 3,
   done: 3,
 };
@@ -55,8 +55,8 @@ export function Setup({
   onExit?: () => void;
 }) {
   const here = TICK[step];
-  // Once signed in, whether the producer will see the plan step is already known.
-  // Show an honest total from step 2 onward so a fourth tick never appears as a surprise.
+  // When the producer is already signed in without active access (for example a
+  // lapsed account), show 4 steps from the start so the plan step is never a surprise.
   const signedIn =
     account.view !== null && !["signed_out", "invitation_required"].includes(account.view.access);
   const hasAccess =
@@ -115,7 +115,7 @@ export function Setup({
         )}
         {step === "account" && (
           <>
-            <div className="setup__label">Step 1 of {totalSteps}</div>
+            <div className="setup__label">Step 3 of {totalSteps}</div>
             <AccountPanel account={account} onboarding />
           </>
         )}

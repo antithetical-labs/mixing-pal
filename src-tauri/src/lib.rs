@@ -1217,6 +1217,18 @@ async fn account_delete(state: tauri::State<'_, Arc<proxy::Proxy>>, trace_state:
 }
 
 #[tauri::command]
+fn onboarding_event(
+    payload: serde_json::Value,
+    state: tauri::State<'_, Arc<proxy::Proxy>>,
+) {
+    // Spawn so setup telemetry never blocks a UI transition or surfaces errors.
+    let proxy = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        proxy.onboarding_event(payload).await;
+    });
+}
+
+#[tauri::command]
 async fn turn_event(turn_id: uuid::Uuid, event: serde_json::Value, state: tauri::State<'_, Arc<proxy::Proxy>>,
     trace_state: tauri::State<'_, Arc<Mutex<Trace>>>) -> Result<(), proxy::ProxyError> {
     if event["kind"] == "tool" {
@@ -1374,6 +1386,7 @@ pub fn run() {
             open_page,
             account_delete,
             turn_event,
+            onboarding_event,
             turn_feedback,
             account_delete_shared,
             trace,

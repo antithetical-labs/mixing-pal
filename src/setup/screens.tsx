@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { EXPERIENCES, ExperienceState } from "../model/experience";
 import { ConnectionStatus } from "../ui/Connection";
 import { SupportContact } from "../ui/ReportProblem";
+import { classifyInstallError, classifyOpenLiveError, trackOnboarding } from "../model/onboardingEvents";
 
 const WAIT_HELP_MS = 45_000;
 
@@ -77,9 +78,11 @@ export function InstallScreen({
       await invoke("install_connector", {
         userLibrary: customLibrary,
       });
+      trackOnboarding({ event: "install_ok" });
       onInstalled();
     } catch (e) {
       setError(String(e));
+      trackOnboarding({ event: "install_failed", error_kind: classifyInstallError(e) });
       // The one failure the producer can fix themselves: their User Library is
       // somewhere other than the default location.
       setNeedsLibrary(true);
@@ -91,7 +94,7 @@ export function InstallScreen({
 
   return (
     <>
-      <div className="setup__label">Step 2 of {totalSteps}</div>
+      <div className="setup__label">Step 1 of {totalSteps}</div>
       <h1 className="setup__title">Add Mixing Pal to Live.</h1>
       <p className="setup__body">
         It's a small connector that goes in your Ableton User Library. Nothing else on
@@ -168,6 +171,7 @@ export function OpenLiveScreen({
       await invoke("open_ableton_live");
     } catch (e) {
       setOpenError(String(e));
+      trackOnboarding({ event: "open_live_failed", error_kind: classifyOpenLiveError(e) });
     } finally {
       setOpening(false);
     }
@@ -175,7 +179,7 @@ export function OpenLiveScreen({
 
   return (
     <>
-      <div className="setup__label">Step 2 of {totalSteps}</div>
+      <div className="setup__label">Step 1 of {totalSteps}</div>
       <h1 className="setup__title">
         {isRestart ? "Restart Ableton Live." : "Now open Ableton Live."}
       </h1>
@@ -236,7 +240,7 @@ export function ControlSurfaceScreen({
 
   return (
     <>
-      <div className="setup__label">Step 2 of {totalSteps}</div>
+      <div className="setup__label">Step 1 of {totalSteps}</div>
       <h1 className="setup__title">Turn it on in Live.</h1>
       <p className="setup__body">
         Open Live's <b>Settings → Link, Tempo &amp; MIDI</b> (called{" "}
@@ -301,7 +305,7 @@ export function ConnectedScreen({
   const named = trackNames.filter((n) => n.trim() !== "").slice(0, 4);
   return (
     <>
-      <div className="setup__label">Step 3 of {totalSteps}</div>
+      <div className="setup__label">Step 2 of {totalSteps}</div>
       <h1 className="setup__title">
         <span className="setup__ok-dot" />
         Connected.

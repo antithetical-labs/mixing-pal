@@ -28,7 +28,6 @@ import { Term, termsList } from "../notes/terms";
 import { Outcome, withTrackRead } from "../notes/outcomes";
 import { SetPanel } from "./SetPanel";
 import { starterQuestions } from "./examples";
-import { GOAL_MAX_LENGTH } from "./goal";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
 
@@ -259,6 +258,7 @@ export function Conversation({
   onDeleteReference,
   onSyncActiveReferences,
   onSetContextChange,
+  onEnableLiveAudio,
   onOpenSettings,
 }: {
   connected: boolean;
@@ -275,6 +275,7 @@ export function Conversation({
   onDeleteReference?: (id: string) => Promise<void>;
   onSyncActiveReferences?: (ids: string[]) => void;
   onSetContextChange?: (summary: SetContextSummary) => void;
+  onEnableLiveAudio?: () => void;
   onTurnRunningChange: (running: boolean) => void;
   onAnswer: () => void;
   onReport?: (target: ReportTarget) => void;
@@ -286,10 +287,9 @@ export function Conversation({
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [thread, setThread] = useState<Exchange[]>([]);
   const [input, setInput] = useState("");
-  const [goal, setGoal] = useState<string | null>(null);
-  const goalRef = useRef<string | null>(null);
+  const [goal, setGoal] = useState<string>("");
+  const goalRef = useRef<string>("");
   goalRef.current = goal;
-  const [goalDraft, setGoalDraft] = useState("");
   const [bounce, setBounce] = useState<BounceView | null>(null);
   const [pickingBounce, setPickingBounce] = useState(false);
   // Reads this turn, for the log and the waiting line. Reset when a turn starts.
@@ -396,10 +396,9 @@ export function Conversation({
       setOutcomes(restoredOutcomes);
       outcomesRef.current = restoredOutcomes;
       setNote(restoredNote);
-      const restoredGoal = saved?.goal ?? null;
+      const restoredGoal = saved?.goal ?? "";
       setGoal(restoredGoal);
       goalRef.current = restoredGoal;
-      setGoalDraft("");
       setBounce(saved?.bounce?.exists ? saved.bounce : null);
       const restoredRefIds = saved?.reference_ids ?? [];
       activeRefIdsRef.current = restoredRefIds;
@@ -468,11 +467,6 @@ export function Conversation({
     persist(key, threadRef.current, noteRef.current, next);
   }
 
-  function finishGoal(next: string) {
-    changeGoal(next);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }
-
   async function handlePickBounce() {
     if (operations.install || busy || pickingBounce) return;
     setPickingBounce(true);
@@ -529,7 +523,7 @@ export function Conversation({
 
   async function send() {
     const asked = input.trim();
-    if (asked === "" || busy || goal === null || key === null || !canAsk(account.view)) return;
+    if (asked === "" || busy || key === null || !canAsk(account.view)) return;
     if (!wireReady(connected, state.scriptVersion, wireVersion.version) || !beginMutation(operations, "turn")) return;
     setInput("");
     closeCheckin();
@@ -632,8 +626,8 @@ export function Conversation({
     : { text: view.subscription_status === "trialing" || view.free_trial ? "Your trial usage is used up."
       : view.plan || view.comp ? "This month's usage is used up." : "Your pilot usage is used up.", settings: true };
   const loadingSet = key === null || (next !== null && classify(key, next, busy) === "switch");
-  const setReady = !loadingSet && goal !== null;
-  const hasGoal = goal !== null && goal.trim() !== "";
+  const setReady = !loadingSet;
+  const hasGoal = goal.trim() !== "";
   const hasBounce = bounce !== null;
   const noteCount = note.bullets.length;
 
@@ -646,23 +640,6 @@ export function Conversation({
       ? "Waiting for Live to identify this set. If this persists, save the set in Live."
       : "Opening this set…")}
   </div>;
-
-  if (goal === null) return (
-    <div className="card__session-goal">
-      <form onSubmit={(event) => { event.preventDefault(); finishGoal(goalDraft.trim()); }}>
-        <h2>What are you making?</h2>
-        <p>A goal helps tailor advice for this Live set. Change it anytime under Set.</p>
-        <label htmlFor="session-goal" className="card__label card__session-goal-label">Goal (optional)</label>
-        <input id="session-goal" className="card__input" value={goalDraft}
-          maxLength={GOAL_MAX_LENGTH}
-          placeholder="e.g. dark garage, 2am"
-          onChange={(event) => setGoalDraft(event.target.value)} />
-        <div className="card__session-goal-actions">
-          <button type="submit">Start chatting</button>
-        </div>
-      </form>
-    </div>
-  );
 
   return (
     <div className="card__workspace">
@@ -693,7 +670,10 @@ export function Conversation({
         {thread.length === 0 && recap === null && waiting === null && (
           <div className="card__empty">
             <div className="card__empty-line">Ask about the set you have open. Pick one, then press Return:</div>
-            {starterQuestions(state).map((q) => (
+            {starterQuestions(
+              state,
+              liveAudio?.enabled === true && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
+            ).map((q) => (
               <button
                 key={q}
                 className="card__example"
@@ -706,9 +686,20 @@ export function Conversation({
                 {q}
               </button>
             ))}
-            {liveAudio?.supported && !liveAudio.enabled && (
+            {connected && liveAudio?.supported && !liveAudio.enabled && (
               <div className="card__empty-hint">
-                Want me to hear it? Turn on Listen above, then press Play in Live.
+                <span>Want mix feedback by ear?</span>
+                {onEnableLiveAudio ? (
+                  <button
+                    type="button"
+                    className="card__empty-listen"
+                    onClick={onEnableLiveAudio}
+                  >
+                    Turn on Listen
+                  </button>
+                ) : (
+                  <span> Turn on Listen above, then press Play in Live.</span>
+                )}
               </div>
             )}
           </div>

@@ -85,6 +85,8 @@ if(cmd==='report_submit'){
 if(cmd==='report_list')return window.reports;
 if(cmd==='report_delete'){window.reports=window.reports.map(r=>r.id===args.id?{...r,status:'deleted'}:r);sessionStorage.setItem('reports',JSON.stringify(window.reports));return;}
 if(cmd==='turn_event')return;
+if(cmd==='onboarding_event')return;
+if(cmd==='focus_window')return;
 if(cmd==='model_complete'){const account={...window.account};return new Promise((resolve,reject)=>{window.failModel=()=>reject({code:'completion_interrupted',message:'The reply was interrupted. It has not been retried. You can ask again.'});window.finishModel=(text='A complete answer.')=>resolve({text,tool_calls:[],account});});}
 if(cmd==='account_delete_shared')return;
 if(cmd==='turn_feedback'){window.shared.push(args);return {saved:true};}
@@ -181,7 +183,7 @@ assert.equal(await page.getByRole('dialog').count(),0,'updates must not open ove
 await page.locator('.pill__body').click();
 await page.getByRole('dialog').getByRole('button',{name:'Not now',exact:true}).click();
 await page.goto('http://127.0.0.1:1423?fresh&update=available');
-await page.locator('.setup').getByLabel('Email',{exact:true}).waitFor();
+await page.locator('.setup').getByText('How do you work in Live?',{exact:true}).waitFor();
 assert.equal(await page.getByRole('dialog').count(),0,'updates must not interrupt onboarding');
 const spacing=await page.locator('.setup__bar').evaluate(bar=>({top:bar.firstElementChild.getBoundingClientRect().top,left:bar.firstElementChild.getBoundingClientRect().left,content:document.querySelector('.setup__label').getBoundingClientRect().left}));
 assert.ok(spacing.top>=24,'onboarding progress needs space below the window edge');
@@ -261,33 +263,23 @@ await page.getByRole('button',{name:'Show 3 earlier answers',exact:true}).click(
 await page.getByText('Answer for R one',{exact:true}).waitFor();
 await page.screenshot({path:`${artifacts}/recap-unfolded.png`});
 await openSet('C');
-await page.getByLabel('Goal (optional)',{exact:true}).waitFor();
-const promptBottom=await page.getByRole('button',{name:'Start chatting',exact:true}).evaluate(button=>button.getBoundingClientRect().bottom);
-assert.ok(promptBottom<=await page.evaluate(()=>innerHeight),'the set goal actions must fit the card when the prompt appears');
-await page.screenshot({path:`${artifacts}/new-set-goal.png`});
-assert.equal(await page.getByLabel('Ask about the set',{exact:true}).isVisible(),false,'a new set asks for its goal first');
-assert.equal(await page.getByRole('button',{name:'Skip',exact:true}).count(),0,'optional goal has one primary action');
-await page.getByLabel('Goal (optional)',{exact:true}).fill('dark garage');
-await page.getByRole('button',{name:'Start chatting',exact:true}).click();
+await page.getByLabel('Ask about the set',{exact:true}).waitFor();
+assert.equal(await page.getByRole('button',{name:'Start chatting',exact:true}).count(),0,'a new set drops straight into chat without a blocking goal screen');
 await page.getByRole('button',{name:'Set',exact:true}).click();
+await page.getByRole('button',{name:'Add a goal…',exact:true}).click();
+await page.getByRole('textbox',{name:'Goal'}).fill('dark garage');
+await page.getByRole('textbox',{name:'Goal'}).press('Enter');
 await page.getByRole('button',{name:'dark garage',exact:false}).waitFor();
 assert.equal(await page.evaluate(()=>window.savedThreads.C.goal),'dark garage');
 await openSet('default');
 await page.getByRole('button',{name:'Finish this arrangement',exact:false}).waitFor();
 await openSet('C');
 await page.getByRole('button',{name:'dark garage',exact:false}).waitFor();
-assert.equal(await page.getByRole('button',{name:'Skip',exact:true}).count(),0,'reopening a set restores its goal');
 await openSet('D');
-await page.getByLabel('Goal (optional)',{exact:true}).waitFor();
-await page.waitForFunction(()=>innerWidth===380);
-await page.getByRole('button',{name:'Start chatting',exact:true}).click();
-await page.waitForFunction(()=>innerWidth===640);
-assert.equal(await page.evaluate(()=>window.savedThreads.D.goal),'','an empty goal is remembered for this set');
+await page.getByRole('button',{name:'Add a goal…',exact:true}).waitFor();
+assert.equal(await page.getByLabel('Ask about the set',{exact:true}).isVisible(),true,'a new set with no saved goal stays ready to chat');
 await openSet('C');
 await page.getByRole('button',{name:'dark garage',exact:false}).waitFor();
-await openSet('D');
-await page.getByLabel('Ask about the set',{exact:true}).waitFor();
-assert.equal(await page.getByRole('button',{name:'Start chatting',exact:true}).count(),0,'reopening a set with no goal goes straight to chat');
 await openSet('default');
 await page.getByRole('button',{name:'Finish this arrangement',exact:false}).waitFor();
 await page.getByRole('button',{name:'Set',exact:true}).click();
@@ -425,7 +417,16 @@ const geometry=await page.evaluate(()=>({height:innerHeight,scroll:document.docu
 assert.equal(geometry.height,geometry.scroll);assert.equal(geometry.width,geometry.scrollWidth);
 await page.goto('http://127.0.0.1:1423?fresh');
 const setup=page.locator('.setup');
+// Live-first: connected Live set proves Mixing Pal reads tracks before asking for email.
+await setup.getByText('How do you work in Live?',{exact:true}).waitFor();
+await setup.getByText('Step 2 of 3',{exact:true}).waitFor();
+await page.screenshot({path:`${artifacts}/fresh-experience.png`});
+// Choosing in Settings must move setup on too: both read App's state.
+await page.evaluate(()=>window.emitFixture('menu://settings'));
+await page.getByLabel('I finish tracks').check();
+await page.getByRole('button',{name:'Done',exact:true}).click();
 await setup.getByLabel('Email',{exact:true}).waitFor();
+await setup.getByText('Step 3 of 3',{exact:true}).waitFor();
 await page.screenshot({path:`${artifacts}/fresh-sign-in.png`});
 await setup.getByLabel('Email',{exact:true}).fill('invited@example.com');
 await setup.getByRole('checkbox',{name:'I agree to the Terms and the Privacy Policy.'}).check();
@@ -434,20 +435,13 @@ await setup.getByLabel('Six-digit sign-in code').fill('123456');
 await setup.getByRole('button',{name:'Sign in',exact:true}).click();
 await setup.getByLabel('Invitation code').fill('example-invite-code');
 await setup.getByRole('button',{name:'Join the free pilot'}).click();
-await setup.getByText('How do you work in Live?',{exact:true}).waitFor();
-await setup.getByText('Step 3 of 3',{exact:true}).waitFor();
-await page.screenshot({path:`${artifacts}/fresh-experience.png`});
-// Choosing in Settings must move setup on too: both read App's state.
-await page.evaluate(()=>window.emitFixture('menu://settings'));
-await page.getByLabel('I finish tracks').check();
-await page.getByRole('button',{name:'Done',exact:true}).click();
-// Setup ends once there is access: sharing is asked in the chat, after the first rated move.
+// Setup ends once there is access and drops straight into chat with no blocking goal gate.
 await page.locator('.card__main').waitFor({state:'visible'});
 assert.equal(await page.evaluate(()=>window.requests.filter(x=>x.cmd==='account_consent').length),0,'setup does not ask about sharing');
 assert.equal(await page.evaluate(()=>window.experience),'finishes_tracks','setup saves the chosen level');
-assert.equal(await page.locator('.setup').count(),0,'install setup ends before the set goal');
-await page.getByLabel('Goal (optional)',{exact:true}).waitFor();
-await page.getByRole('button',{name:'Start chatting',exact:true}).click();
+assert.equal(await page.locator('.setup').count(),0,'install setup ends straight into chat');
+await page.getByLabel('Ask about the set',{exact:true}).waitFor();
+assert.equal(await page.evaluate(()=>window.requests.some(x=>x.cmd==='onboarding_event'&&x.args.payload?.event==='setup_finished')),true,'setup emits onboarding telemetry');
 await page.screenshot({path:`${artifacts}/empty-chat.png`});
 assert.equal(await page.getByLabel('Ask about the set',{exact:true}).isEnabled(),true);
 assert.equal(await page.evaluate(()=>localStorage.getItem('copilot.setupDone')),'1');
