@@ -34,6 +34,7 @@ export function Advanced({
   state,
   scriptVersion,
   onClose,
+  onQuit,
   onReport,
 }: {
   account: AccountState;
@@ -43,6 +44,7 @@ export function Advanced({
   state?: SetState;
   scriptVersion: number | null;
   onClose: () => void;
+  onQuit?: () => void;
   onReport?: (target: ReportTarget) => void;
 }) {
   const operations = useBusyState();
@@ -252,9 +254,16 @@ export function Advanced({
       </div>
       <div className="advanced__footer">
         <span className="advanced__version">Mixing Pal v{appVersion}</span>
-        <button className="advanced__button" onClick={onClose} title="Back to the set (Esc)">
-          Done
-        </button>
+        <div className="advanced__footer-actions">
+          {onQuit && (
+            <button type="button" className="advanced__quit" onClick={onQuit} title="Quit Mixing Pal (⌘Q)">
+              Quit
+            </button>
+          )}
+          <button className="advanced__button" onClick={onClose} title="Back to the set (Esc)">
+            Done
+          </button>
+        </div>
       </div>
     </div>
   );

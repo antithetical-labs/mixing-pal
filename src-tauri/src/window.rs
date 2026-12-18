@@ -130,8 +130,20 @@ fn record_clamp_shift(
 #[cfg(target_os = "macos")]
 extern "C" {
     fn mp_window_set_space_behavior(ns_window_ptr: *mut std::ffi::c_void, floating_overlay: bool);
+    fn mp_window_clear_auto_hide();
+    fn mp_window_hold_auto_hide();
     #[cfg(test)]
     fn mp_window_compute_collection_behavior(current: u64, floating_overlay: bool) -> u64;
+    #[cfg(test)]
+    fn mp_window_visibility_action(
+        floating_overlay: bool,
+        live_running: bool,
+        frontmost_is_live: bool,
+        frontmost_is_self: bool,
+        hidden_by_observer: bool,
+        app_hidden: bool,
+        hold_auto_hide: bool,
+    ) -> i32;
     #[cfg(test)]
     fn mp_window_behavior_can_join_all_spaces() -> u64;
     #[cfg(test)]
@@ -142,6 +154,17 @@ extern "C" {
     fn mp_window_behavior_full_screen_auxiliary() -> u64;
     #[cfg(test)]
     fn mp_window_behavior_full_screen_none() -> u64;
+}
+
+/// Temporarily holds Live-scoped auto-hiding when Mixing Pal itself launches
+/// an external helper (osascript file picker, System Settings, or browser page)
+/// so the card does not vanish mid-flow. Cleared automatically once the
+/// producer returns to Live or Mixing Pal.
+pub fn hold_auto_hide() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        mp_window_hold_auto_hide();
+    }
 }
 
 /// Configures macOS Space behavior so floating modes (Pill / Card) stay visible
@@ -307,6 +330,7 @@ pub fn set_window_mode(
 pub fn reveal_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        unsafe { mp_window_clear_auto_hide() };
         let _ = app.show();
     }
     let window = app
@@ -517,6 +541,37 @@ mod tests {
             assert_eq!(setup & join_all, 0);
             assert_eq!(setup & fs_aux, 0);
             assert_eq!(setup & unrelated, unrelated);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_live_scoped_visibility_hides_for_other_apps_and_restores_for_live() {
+        const NOOP: i32 = 0;
+        const SHOW: i32 = 1;
+        const HIDE: i32 = 2;
+        unsafe {
+            // Floating + Live running + switched to Chrome/Desktop -> hide.
+            assert_eq!(mp_window_visibility_action(true, true, false, false, false, false, false), HIDE);
+            // Already hidden while still in Chrome -> no-op.
+            assert_eq!(mp_window_visibility_action(true, true, false, false, true, false, false), NOOP);
+            // External flow started by Mixing Pal (picker, System Settings, billing) -> hold visible.
+            assert_eq!(mp_window_visibility_action(true, true, false, false, false, false, true), NOOP);
+            // Switched back to Ableton Live -> show without stealing focus.
+            assert_eq!(mp_window_visibility_action(true, true, true, false, true, false, false), SHOW);
+            // Clicked Mixing Pal itself (e.g. menu bar) -> show.
+            assert_eq!(mp_window_visibility_action(true, true, false, true, true, false, false), SHOW);
+            // Live is active and window is already visible -> no-op.
+            assert_eq!(mp_window_visibility_action(true, true, true, false, false, false, false), NOOP);
+            // Live is NOT running -> never auto-hide when switching apps; restore if previously auto-hidden.
+            assert_eq!(mp_window_visibility_action(true, false, false, false, false, false, false), NOOP);
+            assert_eq!(mp_window_visibility_action(true, false, false, false, true, false, false), SHOW);
+            // Setup mode -> never auto-hide; restore if previously auto-hidden.
+            assert_eq!(mp_window_visibility_action(false, true, false, false, false, false, false), NOOP);
+            assert_eq!(mp_window_visibility_action(false, true, false, false, true, false, false), SHOW);
+            // Producer manually hid the app with Cmd+H -> always respect it.
+            assert_eq!(mp_window_visibility_action(true, true, true, false, true, true, false), NOOP);
+            assert_eq!(mp_window_visibility_action(true, false, false, false, true, true, false), NOOP);
         }
     }
 }

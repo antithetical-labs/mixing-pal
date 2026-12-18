@@ -167,11 +167,6 @@
   animation: breathe 1.6s ease-in-out infinite;
 }
 
-.card__listen + .card__chevron,
-.card__panel-toggle + .card__chevron {
-  margin-left: 0;
-}
-
 .card__panel-toggle {
   flex: none;
   display: inline-flex;
@@ -323,6 +318,7 @@
 .card__audio-primer-go:focus-visible,
 .card__audio-warn-action:focus-visible,
 .card__empty-listen:focus-visible,
+.card__menu-button:focus-visible,
 .card__chevron:focus-visible,
 .card__dismiss:focus-visible,
 .card__example:focus-visible,
@@ -331,9 +327,29 @@
   outline-offset: 2px;
 }
 
+.card__header-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  flex: none;
+}
+
+.card__listen + .card__header-actions,
+.card__panel-toggle + .card__header-actions {
+  margin-left: 0;
+}
+
+.card__menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 /* A 12px glyph is the sign, not the target: 24px square is the least a
    pointer can be trusted to land on, and a miss here collapses the card
    or drags the window. */
+.card__menu-button,
 .card__chevron,
 .card__dismiss {
   display: inline-flex;
@@ -349,13 +365,54 @@
   cursor: pointer;
 }
 
-.card__chevron {
-  margin-left: auto;
-}
-
+.card__menu-button:hover,
+.card__menu-button--open,
 .card__chevron:hover,
 .card__dismiss:hover {
   color: var(--text-secondary);
+}
+
+.card__menu-list {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 176px;
+  padding: var(--space-1) 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.card__menu-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: none;
+  background: none;
+  text-align: left;
+  padding: var(--space-1-5) var(--space-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.card__menu-list button:hover,
+.card__menu-list button:focus-visible {
+  color: var(--text);
+  background: var(--surface);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.card__menu-key {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
 }
 
 .card__noticed {

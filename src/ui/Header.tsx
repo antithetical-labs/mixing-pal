@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { BrandMark } from "./BrandMark";
 import { LiveAudioStatus } from "../model/liveAudio";
 
@@ -25,7 +25,8 @@ function PanelIcon() {
 
 /**
  * The top bar: the mark, the Live connection, an optional quiet Live Listening
- * toggle (macOS 14.2+), an optional Set panel toggle, and the collapse chevron.
+ * toggle (macOS 14.2+), an optional Set panel toggle, a compact app menu
+ * (Settings and Quit), and the collapse chevron.
  *
  * The connection is a dot with the word "Live" beside it. A dot alone
  * asked the producer to guess what it measured; the word says which connection,
@@ -45,6 +46,8 @@ export function Header({
   panelTitle,
   panelToggleRef,
   onTogglePanel,
+  onOpenSettings,
+  onQuit,
 }: {
   connected: boolean;
   onCollapse: () => void;
@@ -58,7 +61,45 @@ export function Header({
   panelTitle?: string;
   panelToggleRef?: RefObject<HTMLButtonElement | null>;
   onTogglePanel?: () => void;
+  onOpenSettings?: () => void;
+  onQuit?: () => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRoot = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const hasMenu = onOpenSettings !== undefined || onQuit !== undefined;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    // Capture phase on window so clicks on draggable regions still close the
+    // menu before Tauri's document-level drag listener stops propagation.
+    const onMouseDown = (e: MouseEvent) => {
+      if (!menuRoot.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    const onBlur = () => setMenuOpen(false);
+    window.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [menuOpen]);
+
+  // Close the menu if Settings opens via ⌘, or the menu bar while it is open.
+  useEffect(() => {
+    if (onOpenSettings === undefined) setMenuOpen(false);
+  }, [onOpenSettings]);
+
   const showListen = showConnection && connected && liveAudio?.supported === true && onToggleLiveAudio !== undefined;
   const listenLabel = !liveAudio?.enabled
     ? "Listen"
@@ -121,9 +162,57 @@ export function Header({
           {panelActive && <span className="card__panel-dot" aria-hidden="true" />}
         </button>
       )}
-      <button className="card__chevron" onClick={onCollapse} title="Collapse">
-        ⌄
-      </button>
+      <div className="card__header-actions">
+        {hasMenu && (
+          <div className="card__menu-wrap" ref={menuRoot} data-tauri-drag-region="false">
+            <button
+              ref={menuButton}
+              type="button"
+              className={`card__menu-button${menuOpen ? " card__menu-button--open" : ""}`}
+              aria-label="App menu"
+              title="Settings and Quit"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              ⋯
+            </button>
+            {menuOpen && (
+              <div className="card__menu-list" role="menu">
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenSettings();
+                    }}
+                  >
+                    <span>Settings…</span>
+                    <span className="card__menu-key" aria-hidden="true">⌘,</span>
+                  </button>
+                )}
+                {onQuit && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onQuit();
+                    }}
+                  >
+                    <span>Quit Mixing Pal</span>
+                    <span className="card__menu-key" aria-hidden="true">⌘Q</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        <button type="button" className="card__chevron" onClick={onCollapse} title="Collapse">
+          ⌄
+        </button>
+      </div>
     </div>
   );
 }

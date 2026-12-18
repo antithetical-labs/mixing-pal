@@ -138,4 +138,19 @@ describe("setup", () => {
     expect(render("control_surface")).toContain("Waiting for Live to connect…");
     expect(render("control_surface")).toContain("Is MixingPal missing from the list? Quit Live and open it again.");
   });
+
+  it("renders a quiet Quit button in the corner when onQuit is provided without onExit", () => {
+    const base = {
+      account: { view: { access: "signed_out" as const, capture: false }, error: null, refresh: async () => {}, change: () => {}, observe: () => () => {} },
+      experience: { experience: null, error: null, choose: async () => {} },
+      step: "install" as const,
+      folder: "MixingPal",
+      trackCount: 0,
+      trackNames: [] as string[],
+      onFactsChanged: () => {},
+      onQuit: () => {},
+    };
+    expect(renderToStaticMarkup(<Setup {...base} />)).toContain('aria-label="Quit Mixing Pal"');
+    expect(renderToStaticMarkup(<Setup {...base} onExit={() => {}} />)).not.toContain('aria-label="Quit Mixing Pal"');
+  });
 });
