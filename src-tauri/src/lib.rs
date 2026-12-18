@@ -843,6 +843,7 @@ fn analysis_error_message(e: analysis::decode::AnalysisError, kind: &str) -> Str
 async fn pick_bounce(
     bounce_state: tauri::State<'_, Arc<BounceState>>,
 ) -> Result<Option<tools::bounce::BounceView>, String> {
+    window::hold_auto_hide();
     let picked = tokio::task::spawn_blocking(|| choose_audio_file_macos_prompt("Choose a bounce audio file"))
         .await
         .map_err(|_| "Could not open the file picker.".to_string())??;
@@ -889,6 +890,7 @@ async fn pick_reference(
             references::MAX_LIBRARY_TRACKS
         ));
     }
+    window::hold_auto_hide();
     let picked = tokio::task::spawn_blocking(|| choose_audio_file_macos_prompt("Choose a reference track"))
         .await
         .map_err(|_| "Could not open the file picker.".to_string())??;
@@ -949,6 +951,7 @@ fn set_live_audio_enabled(
 fn open_audio_capture_settings() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        window::hold_auto_hide();
         std::process::Command::new("/usr/bin/open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")
             .spawn()
@@ -1156,6 +1159,7 @@ fn billing_url(value: &serde_json::Value) -> Result<String, proxy::ProxyError> {
 /// Validates the reply's URL and opens it with `program`. A failed launch is a failure.
 fn open_billing_page(reply: &serde_json::Value, program: &str) -> Result<serde_json::Value, proxy::ProxyError> {
     let url = billing_url(reply)?;
+    window::hold_auto_hide();
     let opened = std::process::Command::new(program).arg(&url).status().map(|status| status.success()).unwrap_or(false);
     if !opened { return Err(proxy::ProxyError::new("open_failed", "The browser could not be opened.")); }
     Ok(serde_json::json!({ "opened": true }))
@@ -1195,6 +1199,7 @@ fn page_url(page: &str) -> Option<&'static str> {
 #[tauri::command]
 fn open_page(page: String) -> Result<(), proxy::ProxyError> {
     let url = page_url(&page).ok_or_else(|| proxy::ProxyError::new("invalid_request", "Unknown page."))?;
+    window::hold_auto_hide();
     let opened = std::process::Command::new("/usr/bin/open").arg(url).status().map(|status| status.success()).unwrap_or(false);
     if opened { Ok(()) } else { Err(proxy::ProxyError::new("open_failed", "The browser could not be opened.")) }
 }
@@ -1317,9 +1322,9 @@ fn clear_trace(state: tauri::State<Arc<Mutex<Trace>>>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// The macOS application menu with one addition: Settings…, ⌘,. Under
-/// ActivationPolicy::Accessory the top menu bar is hidden, but NSApp.mainMenu
-/// stays installed so standard key equivalents (⌘C, ⌘V, ⌘A, ⌘Z, ⌘,, ⌘Q) keep
-/// working whenever the window is focused.
+/// ActivationPolicy::Accessory the top menu bar is hidden, so NSApp.mainMenu
+/// stays installed primarily for native Edit shortcuts (⌘C, ⌘V, ⌘A, ⌘Z); the
+/// frontend also handles ⌘, and ⌘Q directly as fallbacks.
 const SETTINGS_MENU_ID: &str = "settings";
 #[cfg(target_os = "macos")]
 const TRAY_SHOW_ID: &str = "tray_show";
@@ -1391,6 +1396,11 @@ fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 pub fn run() {
     #[allow(unused_mut)]
     let mut app = tauri::Builder::default()
@@ -1442,6 +1452,7 @@ pub fn run() {
             report_delete,
             window::set_window_mode,
             window::focus_window,
+            quit_app,
             install::connector_status,
             install::install_connector,
             install::pick_user_library,

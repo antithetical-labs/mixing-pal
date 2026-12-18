@@ -36,6 +36,7 @@ export function Setup({
   onFactsChanged,
   onChangeLibrary,
   onExit,
+  onQuit,
 }: {
   account: AccountState;
   experience: ExperienceState;
@@ -53,6 +54,7 @@ export function Setup({
   /** Present only when the producer opened setup from a banner rather than because
       first run is unfinished. Then this is their way back to the card. */
   onExit?: () => void;
+  onQuit?: () => void;
 }) {
   const here = TICK[step];
   // When the producer is already signed in without active access (for example a
@@ -132,6 +134,19 @@ export function Setup({
             Back to Mixing Pal
           </button>
         </div>
+      )}
+      {/* Placed after main content so it is not the first Tab stop, and omitted
+          when Back to Mixing Pal is available so × never reads as "go back". */}
+      {onQuit && onExit === undefined && (
+        <button
+          type="button"
+          className="setup__close"
+          aria-label="Quit Mixing Pal"
+          title="Quit Mixing Pal (⌘Q)"
+          onClick={onQuit}
+        >
+          ×
+        </button>
       )}
     </div>
   );

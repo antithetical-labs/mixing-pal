@@ -58,6 +58,7 @@ export function Card({
   experience,
   updates,
   onOpenSettings,
+  onQuit,
   visible = true,
   state,
   lastSeen,
@@ -78,6 +79,7 @@ export function Card({
   experience: ExperienceState;
   updates?: Updates;
   onOpenSettings?: () => void;
+  onQuit?: () => void;
   visible?: boolean;
   state: SetState;
   lastSeen: number | null;
@@ -358,6 +360,8 @@ export function Card({
         panelTitle={panelTitle}
         panelToggleRef={panelToggleRef}
         onTogglePanel={onTogglePanel}
+        onOpenSettings={settingsOpen ? undefined : onOpenSettings}
+        onQuit={onQuit}
       />
       {!needsAccount && connected && !settingsOpen && listenPrimerOpen && !liveAudio?.enabled && (
         <div className="card__audio-primer" role="region" aria-label="Live listening permission">
@@ -412,7 +416,7 @@ export function Card({
           flight stay intact. */}
       {settingsOpen && (
         <div className="card__settings">
-          <Advanced state={state} onReport={openReport} updates={updates} account={account} experience={experience} scriptVersion={state.scriptVersion} onClose={onCloseSettings} />
+          <Advanced state={state} onReport={openReport} updates={updates} account={account} experience={experience} scriptVersion={state.scriptVersion} onClose={onCloseSettings} onQuit={onQuit} />
         </div>
       )}
       <div className={`card__main${settingsOpen ? " card__main--hidden" : ""}`}>

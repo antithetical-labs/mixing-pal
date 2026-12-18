@@ -322,8 +322,25 @@ export default function App() {
   const expandedRef = useRef(false);
   expandedRef.current = expanded;
 
+  const quitApp = useCallback(() => {
+    void invoke("quit_app").catch(() => {});
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        if (e.key.toLowerCase() === "q") {
+          e.preventDefault();
+          quitApp();
+          return;
+        }
+        if (e.key === ",") {
+          e.preventDefault();
+          setSettingsOpen(true);
+          dispatch({ type: "settings_opened" });
+          return;
+        }
+      }
       if (e.key !== "Escape") return;
       // One step back at a time: Escape leaves Settings, then the Set panel,
       // before collapsing the card to the pill.
@@ -335,7 +352,7 @@ export default function App() {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [dispatch, setPanelOpen]);
+  }, [dispatch, quitApp, setPanelOpen]);
 
   // The card's ceiling is one number, owned by MODE_GEOMETRY and published
   // to CSS here. Card.css used to say 100vh, which clamped the card to the
@@ -422,6 +439,7 @@ export default function App() {
           }}
           onChangeLibrary={() => setForcedStep("install")}
           onExit={forcedStep !== null ? () => setForcedStep(null) : undefined}
+          onQuit={quitApp}
         />
       )}
       {/* Mounted whether or not it is showing. The conversation lives in
@@ -434,6 +452,7 @@ export default function App() {
           experience={experience}
           updates={updates}
           onOpenSettings={() => setSettingsOpen(true)}
+          onQuit={quitApp}
           state={state}
           lastSeen={lastSeen}
           connected={connected}
