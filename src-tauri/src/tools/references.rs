@@ -1,6 +1,5 @@
-//! `get_references`: compact local DSP profiles of the reference tracks the
-//! producer attached to this set (overall, loudest and quietest windows,
-//! and dynamic contrast in LU).
+//! The loudest and quietest windows measure contrast. Their positions alone
+//! cannot identify a drop or breakdown.
 
 use crate::references::{ReferenceStore, ReferenceTrack};
 use crate::tools::fence::fence;

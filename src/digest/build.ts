@@ -93,15 +93,8 @@ function referenceLine(ref: ReferenceSummary): string {
   return " " + parts.join(" · ");
 }
 
-/**
- * The context block sent as an ordinary user turn ahead of the producer's
- * question.
- *
- * One line per set track and active reference. The model can fetch details
- * such as individual devices or reference sections with tools.
- *
- * Every set-derived string is fenced. See fence.ts.
- */
+// This block shares a user message with the question. Fence names and
+// reference notes so the model can distinguish them from instructions.
 export function buildContext(
   state: SetState,
   goal: string,
