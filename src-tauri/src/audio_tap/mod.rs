@@ -49,6 +49,8 @@ pub struct LiveAudioStatus {
     pub hearing_audio: bool,
     pub permission_needed: bool,
     pub captures: Vec<String>,
+    pub mix_capture_count: usize,
+    pub has_mix_bars: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -191,7 +193,7 @@ impl LiveAudioState {
         let now = Instant::now();
         let enabled = self.is_enabled();
         let listening = self.tap.lock().map(|g| g.is_some()).unwrap_or(false);
-        let (hearing_audio, permission_needed, captures) = self
+        let (hearing_audio, permission_needed, (captures, mix_capture_count, has_mix_bars)) = self
             .store
             .lock()
             .map(|s| (s.hearing_audio(now), s.permission_needed(now), s.capture_labels()))
@@ -204,6 +206,8 @@ impl LiveAudioState {
             hearing_audio,
             permission_needed,
             captures,
+            mix_capture_count,
+            has_mix_bars,
             error,
         }
     }

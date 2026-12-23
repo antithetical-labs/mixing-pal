@@ -55,12 +55,9 @@ export default function App() {
   const settingsOpenRef = useRef(false);
   settingsOpenRef.current = settingsOpen;
   const [panelOpen, setPanelOpenState] = useState(loadPanelOpen);
-  const setPanelOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
-    setPanelOpenState((prev) => {
-      const resolved = typeof next === "function" ? next(prev) : next;
-      savePanelOpen(resolved);
-      return resolved;
-    });
+  const setPanelOpen = useCallback((open: boolean) => {
+    setPanelOpenState(open);
+    savePanelOpen(open);
   }, []);
   const [canShowPanel, setCanShowPanel] = useState(false);
 
@@ -469,7 +466,7 @@ export default function App() {
           settingsOpen={settingsOpen}
           onCloseSettings={() => setSettingsOpen(false)}
           panelOpen={panelOpen}
-          onTogglePanel={() => setPanelOpen((open) => !open)}
+          onPanelOpenChange={setPanelOpen}
           onCanShowPanelChange={setCanShowPanel}
         />
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { REFERENCE_FOCUSES } from "./examples";
 import { GOAL_MAX_LENGTH } from "./goal";
 import { BounceView } from "../model/threads";
 import {
@@ -62,6 +63,7 @@ export interface SetPanelProps {
   onPickBounce: () => Promise<void> | void;
   onClearBounce: () => Promise<void> | void;
   references: ReferenceSummary[];
+  referenceAction?: { label: string; onClick: () => void; disabled: boolean; title?: string };
   activeRefIds: string[];
   busy: boolean;
   onAddReference?: () => Promise<void>;
@@ -90,6 +92,7 @@ export function SetPanel({
   onPickBounce,
   onClearBounce,
   references,
+  referenceAction,
   activeRefIds,
   busy,
   onAddReference,
@@ -136,7 +139,7 @@ export function SetPanel({
         setEditingGoal(false);
         setDraftGoal(goal);
       } else if (editingRefId !== null) {
-        setEditingRefId(null);
+        if (savingRefId === null) setEditingRefId(null);
       } else if (editingNoteId !== null) {
         cancelNoteRef.current = true;
         setEditingNoteId(null);
@@ -144,7 +147,7 @@ export function SetPanel({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, hasInlineEdit, editingGoal, editingRefId, editingNoteId, goal]);
+  }, [open, hasInlineEdit, editingGoal, editingRefId, savingRefId, editingNoteId, goal]);
 
   function startGoalEdit() {
     cancelGoalRef.current = false;
@@ -162,6 +165,9 @@ export function SetPanel({
     setEditingGoal(false);
   }
 
+  // Keep commas within numbers such as "1,000 Hz" when toggling a focus.
+  const focusParts = (draftRefNote.match(/(?:\d+(?:,\d+)+|[^,])+/g) ?? [])
+    .map((part) => part.trim()).filter(Boolean);
   const activeSet = new Set(activeRefIds);
   const atActiveCap = activeRefIds.length >= MAX_ACTIVE_REFERENCES;
   const atLibraryCap = references.length >= MAX_LIBRARY_REFERENCES;
@@ -355,7 +361,7 @@ export function SetPanel({
         </section>
 
         {canManageRefs && (
-          <section className="set-panel__section" aria-label="References">
+          <section className="set-panel__section" id="set-references" aria-label="References" tabIndex={-1}>
             <div className="set-panel__section-head">
               <span className="set-panel__heading">References</span>
               {references.length > 0 && (
@@ -390,7 +396,7 @@ export function SetPanel({
             {references.length === 0 ? (
               <div className="set-panel__empty">
                 <p className="set-panel__empty-text">
-                  Compare loudness, spectrum, and stereo locally.
+                  Pick a track and choose what you like about it. Audio stays on your Mac.
                 </p>
                 <button
                   type="button"
@@ -406,6 +412,17 @@ export function SetPanel({
               <>
                 {busy && (
                   <div className="set-panel__hint">Changes apply on next question</div>
+                )}
+                {referenceAction && editingRefId === null && (
+                  <button
+                    type="button"
+                    className="set-panel__action-btn set-panel__reference-action"
+                    disabled={referenceAction.disabled}
+                    title={referenceAction.title}
+                    onClick={referenceAction.onClick}
+                  >
+                    {referenceAction.label}
+                  </button>
                 )}
                 <ul className="set-panel__ref-list">
                   {references.map((t) => {
@@ -442,7 +459,7 @@ export function SetPanel({
                               <input
                                 className="set-panel__input"
                                 aria-label="Reference track name"
-                                autoFocus
+                                disabled={savingRefId === t.id}
                                 value={draftRefName}
                                 maxLength={REFERENCE_NAME_MAX}
                                 onChange={(e) => setDraftRefName(e.target.value)}
@@ -450,17 +467,40 @@ export function SetPanel({
                                   if (e.key === "Enter") void commitRefEdit(t.id);
                                 }}
                               />
+                              <div className="set-panel__focus-label">What stands out?</div>
+                              <div className="set-panel__focus-options" role="group" aria-label="Reference focus">
+                                {REFERENCE_FOCUSES.map((focus) => {
+                                  const other = focusParts.filter((part) => part.toLowerCase() !== focus.toLowerCase());
+                                  const selected = other.length < focusParts.length;
+                                  const next = (selected ? other : [...focusParts, focus]).join(", ");
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={focus}
+                                      className="set-panel__focus-option"
+                                      aria-pressed={selected}
+                                      disabled={savingRefId === t.id || next.length > REFERENCE_NOTE_MAX}
+                                      onClick={() => setDraftRefNote(next)}
+                                    >
+                                      {focus}
+                                    </button>
+                                  );
+                                })}
+                              </div>
                               <input
                                 className="set-panel__input set-panel__input--note"
                                 aria-label="Reference note"
+                                autoFocus
+                                disabled={savingRefId === t.id}
                                 value={draftRefNote}
                                 maxLength={REFERENCE_NOTE_MAX}
-                                placeholder="Optional note (e.g. sub weight)…"
+                                placeholder="Or describe it in your words"
                                 onChange={(e) => setDraftRefNote(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") void commitRefEdit(t.id);
                                 }}
                               />
+                              <span className="set-panel__ref-stats">Saved with this track across sets</span>
                               <div className="set-panel__editor-actions">
                                 <button
                                   type="button"
@@ -485,13 +525,23 @@ export function SetPanel({
                               <button
                                 type="button"
                                 className="set-panel__ref-name"
+                                disabled={savingRefId !== null}
                                 onClick={() => startRefEdit(t)}
-                                title="Rename or add a note"
+                                title="Rename or edit focus"
                               >
                                 {t.name}
                               </button>
-                              {t.note !== "" && (
-                                <div className="set-panel__ref-note">{t.note}</div>
+                              {(isActive || t.note !== "") && (
+                                <button
+                                  type="button"
+                                  className="set-panel__ref-note"
+                                  aria-label={`${t.note ? "Edit" : "Choose"} focus for ${t.name}`}
+                                  aria-description={t.note || undefined}
+                                  disabled={savingRefId !== null}
+                                  onClick={() => startRefEdit(t)}
+                                >
+                                  {t.note || "Choose focus…"}
+                                </button>
                               )}
                               <div className="set-panel__ref-stats">{statsLine(t)}</div>
                             </>

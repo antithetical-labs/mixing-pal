@@ -334,6 +334,7 @@ describe("the focus line", () => {
       buildContext(focused, "dark garage", [], [], 0, null, {
         enabled: false,
         captures: ["Mix"],
+        mix_capture_count: 1,
         permission_needed: false,
       }),
     ).not.toContain("LIVE AUDIO");
@@ -341,6 +342,7 @@ describe("the focus line", () => {
     const withCaptures = buildContext(focused, "dark garage", [], [], 0, null, {
       enabled: true,
       captures: ["Mix (Drop)", "Mix (Intro)", "Bass", "Drums"],
+      mix_capture_count: 2,
       permission_needed: false,
     });
     expect(withCaptures).toContain(
@@ -350,9 +352,17 @@ describe("the focus line", () => {
     const withPlainMix = buildContext(focused, "dark garage", [], [], 0, null, {
       enabled: true,
       captures: ["Mix", "Bass"],
+      mix_capture_count: 1,
       permission_needed: false,
     });
     expect(withPlainMix).toContain("LIVE AUDIO  listening (captured: Mix, «Bass»)");
+  });
+
+  it("keeps solo tracks named Mix distinct from actual live mix captures", () => {
+    const context = buildContext(focused, "", [], [], 0, null, {
+      enabled: true, permission_needed: false, captures: ["Mix (Drop)", "Mix", "Mix (Solo)"], mix_capture_count: 1,
+    });
+    expect(context).toContain("captured: Mix («Drop»), «Mix», «Mix (Solo)»");
   });
 
   it("includes active reference notes and measurements as used in the model evals", () => {

@@ -317,10 +317,60 @@
 }
 
 .set-panel__ref-note {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
   font-size: var(--text-xs);
-  line-height: 1.35;
-  color: var(--text-muted);
-  overflow-wrap: break-word;
+  text-align: left;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.set-panel__ref-note:hover {
+  text-decoration: underline;
+}
+
+.set-panel__reference-action {
+  margin-bottom: var(--space-2);
+}
+
+.set-panel__focus-label {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.set-panel__focus-options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-1);
+}
+
+.set-panel__focus-option {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  min-height: 26px;
+  font: inherit;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.set-panel__focus-option:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.set-panel__focus-option[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.set-panel__focus-option:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .set-panel__ref-stats {

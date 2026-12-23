@@ -27,7 +27,7 @@ import { moveLabel } from "../notes/move";
 import { Term, termsList } from "../notes/terms";
 import { Outcome, withTrackRead } from "../notes/outcomes";
 import { SetPanel } from "./SetPanel";
-import { starterQuestions } from "./examples";
+import { referenceQuestion, starterQuestions } from "./examples";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
 
@@ -248,6 +248,7 @@ export function Conversation({
   connected,
   liveAudio = null,
   panelOpen = false,
+  onOpenReferences,
   references = [],
   activeRefIds = [],
   activeReferences = [],
@@ -265,6 +266,7 @@ export function Conversation({
   state: SetState;
   liveAudio?: LiveAudioStatus | null;
   panelOpen?: boolean;
+  onOpenReferences?: () => void;
   references?: ReferenceSummary[];
   activeRefIds?: string[];
   activeReferences?: ReferenceSummary[];
@@ -630,6 +632,22 @@ export function Conversation({
   const hasGoal = goal.trim() !== "";
   const hasBounce = bounce !== null;
   const noteCount = note.bullets.length;
+  const hasLiveMix = Boolean(liveAudio?.enabled && !liveAudio.permission_needed && liveAudio.mix_capture_count > 0);
+  const canMatchBars = liveAudio?.has_mix_bars && state.tempo !== null && state.tempo > 0;
+  const referencePrompt = referenceQuestion(activeReferences, hasBounce, hasLiveMix && (!hasBounce || !!canMatchBars));
+  const askDisabled = busy || operations.install ||
+    !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view);
+  const focusReferences = useRef(false);
+  useEffect(() => {
+    if (!panelOpen || !focusReferences.current) return;
+    focusReferences.current = false;
+    document.getElementById("set-references")?.focus();
+  }, [panelOpen]);
+
+  function draftQuestion(question: string) {
+    setInput(question);
+    inputRef.current?.focus();
+  }
 
   useIsomorphicLayoutEffect(() => {
     onSetContextChange?.({ ready: setReady, hasGoal, hasBounce, noteCount });
@@ -640,6 +658,13 @@ export function Conversation({
       ? "Waiting for Live to identify this set. If this persists, save the set in Live."
       : "Opening this set…")}
   </div>;
+
+  const showStarters = thread.length === 0 && recap === null && waiting === null;
+  const starters = showStarters ? starterQuestions(
+    state,
+    liveAudio?.enabled === true && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
+    referencePrompt?.question,
+  ) : [];
 
   return (
     <div className="card__workspace">
@@ -667,28 +692,39 @@ export function Conversation({
         )}
         {/* First launch, and any set with no thread yet. The questions are
             built from the producer's set and land on what the reads answer well. */}
-        {thread.length === 0 && recap === null && waiting === null && (
+        {showStarters && (
           <div className="card__empty">
             <div className="card__empty-line">Ask about the set you have open. Pick one, then press Return:</div>
-            {starterQuestions(
-              state,
-              liveAudio?.enabled === true && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
-            ).map((q) => (
+            {starters.map((q) => (
               <button
                 key={q}
                 className="card__example"
-                disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
-                onClick={() => {
-                  setInput(q);
-                  inputRef.current?.focus();
-                }}
+                disabled={askDisabled}
+                onClick={() => draftQuestion(q)}
               >
                 {q}
               </button>
             ))}
+            {connected && !panelOpen && !referencePrompt && onOpenReferences && (
+              <div className="card__empty-hint">
+                <span>Have a sound in mind?</span>
+                <button
+                  className="card__empty-listen"
+                  type="button"
+                  aria-controls="set-panel"
+                  onClick={() => {
+                    if (focusReferences.current) return;
+                    focusReferences.current = true;
+                    onOpenReferences();
+                  }}
+                >
+                  {references.length ? "Choose a reference" : "Add a reference"}
+                </button>
+              </div>
+            )}
             {connected && liveAudio?.supported && !liveAudio.enabled && (
               <div className="card__empty-hint">
-                <span>Want mix feedback by ear?</span>
+                <span>{referencePrompt ? "Compare your mix as you play" : "Want mix feedback by ear?"}</span>
                 {onEnableLiveAudio ? (
                   <button
                     type="button"
@@ -767,7 +803,7 @@ export function Conversation({
           ref={inputRef}
           className="card__input"
           value={input}
-          disabled={busy || operations.install || !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view)}
+          disabled={askDisabled}
           aria-label="Ask about the set"
           placeholder={busy ? "Answering. Ask the next one after." : "Ask about the set…"}
           aria-describedby={accessProblem ? "chat-access-status" : undefined}
@@ -804,6 +840,12 @@ export function Conversation({
         onPickBounce={handlePickBounce}
         onClearBounce={handleClearBounce}
         references={references}
+        referenceAction={!showStarters && referencePrompt ? {
+          label: referencePrompt.label,
+          disabled: askDisabled || input.trim() !== "",
+          title: input.trim() ? "Send or clear your draft first" : undefined,
+          onClick: () => draftQuestion(referencePrompt.question),
+        } : undefined}
         activeRefIds={activeRefIds}
         busy={busy}
         onAddReference={onAddReference}

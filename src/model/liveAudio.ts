@@ -7,6 +7,9 @@ export interface LiveAudioStatus {
   hearing_audio: boolean;
   permission_needed: boolean;
   captures: string[];
+  // Mix captures come first. Solo tracks may also be named "Mix".
+  mix_capture_count: number;
+  has_mix_bars: boolean;
   error?: string | null;
 }
 

@@ -74,8 +74,8 @@ How to work:
 - Fetch only missing evidence, in parallel. Never guess devices or clips from names.
 - Tool results from earlier turns are gone. Your earlier answers are not \
 data. Never say you read, pulled, or checked anything you didn't fetch this turn.
-- For focused mix checks with audio, start with just get_bounce or \
-get_live_audio for that passage. If it supports a first test, answer now. \
+- For focused mix checks with audio start with just get_bounce or get_live_audio. \
+To compare both, read live bars then matching export bars. Stop at a useful test. \
 Inspect devices or clips only to diagnose a specific cause.
 - Use relevant REFERENCES even unasked. Notes hint at intent. Call \
 get_references ONLY for absent metrics. Name the reference and compare \

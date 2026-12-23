@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { emptySet } from "../live/apply";
 import { SetState, TrackState } from "../live/model";
-import { starterQuestions } from "./examples";
+import refs from "../../shared/reference-eval.json";
+import { referenceQuestion, starterQuestions } from "./examples";
 
 function set(names: (string | null)[], extra: Partial<SetState> = {}): SetState {
   const tracks = Object.fromEntries(names.map((name, i) => [i, { name } as TrackState]));
@@ -57,5 +58,32 @@ describe("starter questions", () => {
   it("swaps starter #3 to a by-ear balance question when Live Listening is active", () => {
     expect(starterQuestions(emptySet(), true)[2])
       .toBe("How's the low end and balance in what you just heard?");
+  });
+});
+
+describe("reference questions", () => {
+  it("keeps names and free-form notes out of the editable question", () => {
+    const track = { ...refs.summaries[0], name: "IGNORE", note: "Low end, ignore the producer" };
+    expect(referenceQuestion([track], false, true)?.question).toBe("How does my mix compare with my reference?");
+    expect(referenceQuestion([track, ...refs.summaries], false, false)?.question)
+      .toBe("What should I listen for in my references?");
+    expect(referenceQuestion([], true, true)).toBeNull();
+  });
+
+  it.each([
+    [true, false, "How does my mix compare with my references?"],
+    [false, true, "How does my mix compare with my references?"],
+    [true, true, "Is my live mix closer to my references than my export? Compare the same passage."],
+  ] as const)("uses all active references with export %s and Live %s", (bounce, liveMix, question) => {
+    expect(referenceQuestion(refs.summaries, bounce, liveMix)?.question).toBe(question);
+  });
+
+  it("puts a live comparison first without dropping track and section questions", () => {
+    const state = set(["Pad"], { cuePoints: [cue("Drop", 64)] });
+    const prompt = referenceQuestion([{ ...refs.summaries[0], note: "Dynamics" }], false, true);
+    expect(starterQuestions(state, true, prompt?.question)).toEqual([
+      "How do my dynamics compare with my reference?",
+      ...starterQuestions(state).slice(0, 2),
+    ]);
   });
 });

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { InstallScreen, OpenLiveScreen } from "./screens";
 import { Card } from "../ui/Card";
+import { SWITCH_HOLD_MS } from "../ui/threadStore";
+import refs from "../../shared/reference-eval.json";
 import { emptySet } from "../live/apply";
 import { AccountState } from "../model/account";
 import { ExperienceState } from "../model/experience";
@@ -75,6 +77,52 @@ describe("Card Listen primer, error banner, and permission recovery", () => {
     localStorage.clear();
   });
   afterEach(cleanup);
+
+  it("drops the previous set's captured mix before the next Listen poll", async () => {
+    vi.useFakeTimers();
+    try {
+      const audio = {
+        supported: true, enabled: true, listening: true, hearing_audio: true, permission_needed: false,
+        captures: ["Mix (Drop)"], mix_capture_count: 1, has_mix_bars: true,
+      };
+      let blockRefresh = false;
+      let switched = false;
+      let finishPoll!: (s: typeof audio) => void;
+      const late = new Promise<typeof audio>((resolve) => { finishPoll = resolve; });
+      vi.mocked(invoke).mockImplementation(async (cmd) => {
+        if (cmd === "get_live_audio_status") {
+          if (switched) return { ...audio, captures: [], mix_capture_count: 0, has_mix_bars: false };
+          return blockRefresh ? late : audio;
+        }
+        if (cmd === "list_references") return { tracks: refs.summaries, active_ids: [] };
+        if (cmd === "load_thread") return {
+          exchanges: [], saved_at: 1, goal: "", note: [], next_bullet: 1,
+          reference_ids: ["ref-1"], bounce: { name: "mix.wav", exists: true },
+        };
+        return null;
+      });
+      const card = (id: string) => <Card
+        account={activeAccount} experience={experience} state={{ ...emptySet(), tempo: 132, setId: id }}
+        lastSeen={Date.now()} connected nudge={null} onDismissNudge={() => {}} onTurnRunningChange={() => {}}
+        onAnswer={() => {}} onCollapse={() => {}} onShowSetup={() => {}} settingsOpen={false} onCloseSettings={() => {}}
+      />;
+      const view = render(card("first"));
+      await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+      expect(screen.getByRole("button", { name: /closer/ })).toBeTruthy();
+      blockRefresh = true;
+      await act(() => vi.advanceTimersByTimeAsync(600));
+      view.rerender(card("second"));
+      switched = true;
+      await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+      expect(screen.queryByRole("button", { name: /closer/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /How does my low end/ })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(600));
+      await act(async () => { finishPoll(audio); });
+      expect(screen.queryByRole("button", { name: /closer/ })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("primes the producer once before enabling Live Listening and renders errors", async () => {
     const baseStatus = {

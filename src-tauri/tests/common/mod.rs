@@ -914,6 +914,8 @@ pub async fn fake_live_recording(f: Value, requests: Arc<Mutex<Vec<String>>>) ->
 /// order assertions; this is the record the craft suite grounds on.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct ToolCallRecord {
+    #[serde(default)]
+    pub round: usize,
     pub name: String,
     pub args: Value,
     /// The result's `missing_reason`, `None` when the read came back whole.
@@ -939,7 +941,7 @@ impl ToolCallRecord {
         } else {
             result
         };
-        Self { name, args, missing_reason, result, result_truncated }
+        Self { round: 0, name, args, missing_reason, result, result_truncated }
     }
 }
 
@@ -1730,9 +1732,10 @@ pub async fn ask_after_with_audio(
             let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(json!({}));
             let result: ToolResult =
                 execute_with_context(&ctx, bounce, live_audio, references, &call.function.name, &args).await;
-            calls.push(ToolCallRecord::new(
-                call.function.name.clone(), args.clone(), serde_json::to_value(&result).unwrap(),
-            ));
+            calls.push(ToolCallRecord {
+                round,
+                ..ToolCallRecord::new(call.function.name.clone(), args, serde_json::to_value(&result).unwrap())
+            });
             messages.push(ChatMessage {
                 role: "tool".into(),
                 content: Some(serde_json::to_string(&result).unwrap()),

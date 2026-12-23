@@ -72,7 +72,7 @@ export function Card({
   settingsOpen,
   onCloseSettings,
   panelOpen = false,
-  onTogglePanel,
+  onPanelOpenChange,
   onCanShowPanelChange,
 }: {
   account: AccountState;
@@ -93,7 +93,7 @@ export function Card({
   settingsOpen: boolean;
   onCloseSettings: () => void;
   panelOpen?: boolean;
-  onTogglePanel?: () => void;
+  onPanelOpenChange?: (open: boolean) => void;
   onCanShowPanelChange?: (canShow: boolean) => void;
 }) {
   const [report, setReport] = useState<(ReportTarget & { accountId: string; email: string }) | null>(null);
@@ -169,17 +169,23 @@ export function Card({
     .map((id) => references.find((t) => t.id === id))
     .filter((t): t is ReferenceSummary => t !== undefined);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
+    // load_thread clears the native store. Drop the old labels before the new set paints.
+    if (setContext.ready) {
+      setLiveAudio((s) => s?.enabled
+        ? { ...s, captures: [], mix_capture_count: 0, has_mix_bars: false, hearing_audio: false }
+        : s);
+    }
     let cancelled = false;
     getLiveAudioStatus().then(
       (s) => { if (!cancelled && s && typeof s.supported === "boolean") setLiveAudio(s); },
       () => {},
     );
     return () => { cancelled = true; };
-  }, [connected]);
+  }, [connected, setContext.ready]);
 
   useEffect(() => {
-    if (!liveAudio?.enabled) return;
+    if (!liveAudio?.enabled || !setContext.ready) return;
     let cancelled = false;
     const id = setInterval(() => {
       getLiveAudioStatus().then(
@@ -191,7 +197,7 @@ export function Card({
       cancelled = true;
       clearInterval(id);
     };
-  }, [liveAudio?.enabled]);
+  }, [liveAudio?.enabled, setContext.ready]);
 
   useEffect(() => {
     if (!listenPrimerOpen) return;
@@ -354,12 +360,12 @@ export function Card({
         liveAudio={settingsOpen ? null : liveAudio}
         togglingLiveAudio={togglingLiveAudio}
         onToggleLiveAudio={() => void toggleLiveAudio()}
-        showPanelToggle={canShowPanel && onTogglePanel !== undefined}
+        showPanelToggle={canShowPanel && onPanelOpenChange !== undefined}
         panelOpen={panelVisible}
         panelActive={panelActive}
         panelTitle={panelTitle}
         panelToggleRef={panelToggleRef}
-        onTogglePanel={onTogglePanel}
+        onTogglePanel={() => onPanelOpenChange?.(!panelOpen)}
         onOpenSettings={settingsOpen ? undefined : onOpenSettings}
         onQuit={onQuit}
       />
@@ -436,6 +442,7 @@ export function Card({
           state={state}
           liveAudio={liveAudio}
           panelOpen={panelVisible}
+          onOpenReferences={onPanelOpenChange && (() => onPanelOpenChange(true))}
           references={references}
           activeRefIds={activeRefIds}
           activeReferences={activeReferences}
