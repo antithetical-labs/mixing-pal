@@ -110,14 +110,12 @@ fn render_snapshot(snap: &LiveSnapshot, stats: &Stats, now: Instant) -> Value {
         }
     }
 
-    if let (Some(sb), Some(eb)) = (snap.start_beat, snap.end_beat) {
-        if let Some(bpb) = snap.beats_per_bar.filter(|b| b.is_finite() && *b > 0.0) {
-            fields.insert("start_bar".into(), json!(r1(sb / bpb + 1.0)));
-            fields.insert("end_bar".into(), json!(r1(eb / bpb + 1.0)));
-        } else {
-            fields.insert("start_beats".into(), json!(r1(sb)));
-            fields.insert("end_beats".into(), json!(r1(eb)));
-        }
+    if let Some((start, end)) = snap.bar_range() {
+        fields.insert("start_bar".into(), json!(r1(start)));
+        fields.insert("end_bar".into(), json!(r1(end)));
+    } else if let (Some(sb), Some(eb)) = (snap.start_beat, snap.end_beat) {
+        fields.insert("start_beats".into(), json!(r1(sb)));
+        fields.insert("end_beats".into(), json!(r1(eb)));
     }
 
     let age_s = now.saturating_duration_since(snap.captured_at).as_secs_f64();

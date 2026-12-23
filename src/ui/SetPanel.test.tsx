@@ -83,6 +83,76 @@ describe("SetPanel", () => {
     expect(props.onClearBounce).toHaveBeenCalledTimes(1);
   });
 
+  it("lets an active reference carry a focus alongside a custom note", async () => {
+    const props = makeProps({ references: [makeTrack(1), makeTrack(2)], activeRefIds: ["ref-1", "ref-2"] });
+    render(<SetPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose focus for Reference 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Low end" }));
+    fireEvent.click(screen.getByRole("button", { name: "Width" }));
+    expect((screen.getByLabelText("Reference note") as HTMLInputElement).value).toBe("Low end, Width");
+    fireEvent.click(screen.getByRole("button", { name: "Low end" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onUpdateReference).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit focus for Reference 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dynamics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(props.onUpdateReference).toHaveBeenCalledWith("ref-1", "Reference 1", "tight sub, Dynamics"));
+  });
+
+  it("keeps long custom notes intact and leaves a failed focus edit open for retry", async () => {
+    const props = makeProps({
+      references: [makeTrack(1, { note: "a".repeat(119) })],
+      activeRefIds: ["ref-1"],
+      onUpdateReference: vi.fn().mockRejectedValueOnce(new Error("Disk full")),
+    });
+    render(<SetPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit focus for Reference 1" }));
+    const width = screen.getByRole("button", { name: "Width" }) as HTMLButtonElement;
+    expect(width.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reference note"), { target: { value: "" } });
+    fireEvent.click(width);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Disk full");
+    expect((screen.getByLabelText("Reference note") as HTMLInputElement).value).toBe("Width");
+  });
+
+  it.each([
+    ["tight sub, ", false, "tight sub, Low end"],
+    ["Dip at 1,000 Hz,Width", false, "Dip at 1,000 Hz, Width, Low end"],
+    ["low end,width", true, "width"],
+    ["  Low end  , , Width, low END", true, "Width"],
+    ["wide low end, warm tone", false, "wide low end, warm tone, Low end"],
+  ] as const)("toggles focus in a typed note %j", (note, pressed, next) => {
+    render(<SetPanel {...makeProps({ references: [makeTrack(1)] })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reference 1" }));
+    const field = screen.getByLabelText("Reference note") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: note } });
+    const focus = screen.getByRole("button", { name: "Low end" });
+    expect(focus.getAttribute("aria-pressed")).toBe(String(pressed));
+    fireEvent.click(focus);
+    expect(field.value).toBe(next);
+  });
+
+  it("protects a pending save from Escape and a second editor, then retries the same draft", async () => {
+    let reject!: (e: Error) => void;
+    const pending = new Promise<void>((_, fail) => { reject = fail; });
+    const onUpdateReference = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+    const props = makeProps({ references: [makeTrack(1), makeTrack(2)], activeRefIds: ["ref-1", "ref-2"], onUpdateReference });
+    render(<SetPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reference 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Width" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose focus for Reference 2" }));
+    reject(new Error("Disk full"));
+    await screen.findByRole("alert");
+    expect((screen.getByLabelText("Reference note") as HTMLInputElement).value).toBe("tight sub, Width");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByLabelText("Reference note")).toBeNull());
+    expect(onUpdateReference).toHaveBeenLastCalledWith("ref-1", "Reference 1", "tight sub, Width");
+  });
+
   it("enforces the 3-active reference cap, edits name/note, cancels on Escape, and deletes", async () => {
     const tracks = [makeTrack(1), makeTrack(2), makeTrack(3), makeTrack(4)];
     const props = makeProps({

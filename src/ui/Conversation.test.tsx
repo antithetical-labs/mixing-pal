@@ -628,7 +628,97 @@ describe("empty-state Listen CTA and audio-aware starter", () => {
     hearing_audio: false,
     permission_needed: false,
     captures: [] as string[],
+    mix_capture_count: 0,
+    has_mix_bars: false,
   };
+
+  it("opens References from a new chat without sending a question", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const onOpenReferences = vi.fn();
+    render(<Conversation
+      state={{ ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected onOpenReferences={onOpenReferences}
+      account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    fireEvent.click(screen.getByRole("button", { name: "Add a reference" }));
+    expect(onOpenReferences).toHaveBeenCalledOnce();
+    expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "model_complete")).toBe(false);
+  });
+
+  const track = refs.summaries[0];
+  const referenceProps = {
+    state: { ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version },
+    connected: true, account, references: [track],
+    onTurnRunningChange: vi.fn(), onAnswer: vi.fn(), onAddReference: vi.fn(),
+    onUpdateReference: vi.fn(), onToggleReference: vi.fn(), onDeleteReference: vi.fn(),
+  };
+
+  it("opens the library once on repeated requests and hands focus to References", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const onOpenReferences = vi.fn();
+    const view = render(<Conversation {...referenceProps} onOpenReferences={onOpenReferences} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    const button = screen.getByRole("button", { name: "Choose a reference" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onOpenReferences).toHaveBeenCalledOnce();
+    view.rerender(<Conversation {...referenceProps} onOpenReferences={onOpenReferences} panelOpen />);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "References" }));
+  });
+
+  it("protects the composer and reference edits in a restored thread", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      exchanges: [{ question: "Bass?", answer: "Test mono", error: null }],
+      saved_at: Math.floor(Date.now() / 1000), goal: "", next_bullet: 1, note: [], reference_ids: [track.id],
+    });
+    const props = { ...referenceProps, activeReferences: [track], activeRefIds: [track.id], panelOpen: true };
+    const view = render(<Conversation {...props} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    const action = () => screen.getByRole("button", { name: "Ask about reference" }) as HTMLButtonElement;
+    const field = screen.getByLabelText("Ask about the set") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "my draft" } });
+    expect(action().disabled).toBe(true);
+    expect(action().title).toMatch(/draft/);
+    fireEvent.click(action());
+    expect(field.value).toBe("my draft");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit focus for Anchor" }));
+    expect(screen.queryByRole("button", { name: "Ask about reference" })).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    view.rerender(<Conversation {...props} connected={false} />);
+    expect(action().disabled).toBe(true);
+    view.rerender(<Conversation {...props} />);
+    fireEvent.click(action());
+    expect(field.value).toContain("low end");
+    expect(document.activeElement).toBe(field);
+    expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "model_complete")).toBe(false);
+  });
+
+  it("uses the saved focus in a starter and compares versions only with both mix sources", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const show = (hasMix: boolean, positioned = false) => <Conversation
+      state={{ ...emptySet(), tempo: 120, setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version }}
+      connected panelOpen liveAudio={{ ...baseAudio, enabled: true, captures: ["Mix"], mix_capture_count: hasMix ? 1 : 0, has_mix_bars: positioned }}
+      activeReferences={[refs.summaries[0]]}
+      account={account} onTurnRunningChange={() => {}} onAnswer={() => {}}
+    />;
+    const view = render(show(false));
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.getByRole("button", { name: "What can I learn from my reference’s low end?" })).toBeTruthy();
+    vi.mocked(invoke).mockResolvedValueOnce({ name: "before.wav", exists: true });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Attach mix export" })); });
+    expect(screen.getByRole("button", { name: "How does my low end compare with my reference?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /closer/ })).toBeNull();
+    view.rerender(show(true));
+    expect(screen.queryByRole("button", { name: /closer/ })).toBeNull();
+    view.rerender(show(true, true));
+    fireEvent.click(screen.getByRole("button", { name: /closer/ }));
+    const input = screen.getByLabelText("Ask about the set") as HTMLInputElement;
+    expect(input.value).toContain("same passage");
+    expect(document.activeElement).toBe(input);
+    expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "model_complete")).toBe(false);
+  });
 
   it("shows Turn on Listen when connected and Listen is off, and hides it when disconnected", async () => {
     vi.mocked(invoke).mockResolvedValue(null);

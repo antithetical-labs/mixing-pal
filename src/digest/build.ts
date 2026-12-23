@@ -1,4 +1,5 @@
 import { SetState } from "../live/model";
+import type { LiveAudioStatus } from "../model/liveAudio";
 import type { ReferenceSummary } from "../model/references";
 import { Bullet, ageWords } from "../notes/note";
 import { OUTCOMES_IN_VIEW, Outcome, recentOutcomes } from "../notes/outcomes";
@@ -102,7 +103,7 @@ export function buildContext(
   outcomes: Outcome[] = [],
   now: number = Math.floor(Date.now() / 1000),
   bounce: string | null = null,
-  liveAudio: { enabled: boolean; captures: string[]; permission_needed: boolean } | null = null,
+  liveAudio: Pick<LiveAudioStatus, "enabled" | "captures" | "mix_capture_count" | "permission_needed"> | null = null,
   references: ReferenceSummary[] = [],
 ): string {
   const lines: string[] = [];
@@ -177,7 +178,8 @@ export function buildContext(
       lines.push("LIVE AUDIO  listening enabled, but no audio signal yet (macOS System Audio Recording permission may be off)");
     } else if (liveAudio.captures.length > 0) {
       const labels = liveAudio.captures
-        .map((c) => {
+        .map((c, i) => {
+          if (i >= liveAudio.mix_capture_count) return fence(c);
           if (c === "Mix") return "Mix";
           const sec = /^Mix \((.+)\)$/.exec(c);
           return sec ? `Mix (${fence(sec[1])})` : fence(c);

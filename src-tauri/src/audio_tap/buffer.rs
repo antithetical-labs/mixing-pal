@@ -25,6 +25,7 @@ const NEW_TAKE_GAP: Duration = Duration::from_millis(1_200);
 const PENDING_MAX_WAIT: Duration = Duration::from_millis(2_500);
 /// How long after the last non-zero audio chunk the UI still reports active signal.
 const HEARING_HOLD: Duration = Duration::from_millis(750);
+const SIGNAL_THRESHOLD: f32 = 1e-6;
 /// How long Live must be playing with exact bit-zero CoreAudio samples before
 /// we suspect macOS System Audio Recording permission is denied.
 const PERMISSION_SILENCE_MS: u64 = 1_500;
@@ -138,6 +139,15 @@ pub struct LiveSnapshot {
     pub samples: Vec<f32>,
     pub captured_at: Instant,
     pub muted_tracks: Vec<String>,
+}
+
+impl LiveSnapshot {
+    pub fn bar_range(&self) -> Option<(f64, f64)> {
+        let beats = self.beats_per_bar.filter(|b| b.is_finite() && *b > 0.0)?;
+        let start = self.start_beat? / beats + 1.0;
+        let end = self.end_beat? / beats + 1.0;
+        (start >= 1.0 && end.is_finite() && end > start).then_some((start, end))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -303,7 +313,9 @@ impl Slot {
     }
 
     fn to_snapshot(&self) -> Option<LiveSnapshot> {
-        if self.duration_seconds() < MIN_SNAPSHOT_SECONDS {
+        if self.duration_seconds() < MIN_SNAPSHOT_SECONDS
+            || !self.samples.iter().any(|s| s.abs() > SIGNAL_THRESHOLD)
+        {
             return None;
         }
         let (start_beat, end_beat) = self.beat_range();
@@ -671,7 +683,7 @@ impl LiveAudioStore {
         }
 
         let peak = chunk.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-        let has_signal = peak > 1e-6;
+        let has_signal = peak > SIGNAL_THRESHOLD;
         if has_signal {
             self.last_nonzero_at = Some(now);
             self.seen_any_nonzero = true;
@@ -785,18 +797,21 @@ impl LiveAudioStore {
         out
     }
 
-    pub fn capture_labels(&self) -> Vec<String> {
+    pub fn capture_labels(&self) -> (Vec<String>, usize, bool) {
+        let mixes = self.mix_snapshots();
+        let has_mix_bars = mixes.first().is_some_and(|mix| mix.bar_range().is_some());
         let mut out = Vec::new();
-        for m in self.mix_snapshots() {
+        for m in mixes {
             match &m.section {
                 Some(sec) => out.push(format!("Mix ({sec})")),
                 None => out.push("Mix".to_string()),
             }
         }
+        let mix_count = out.len();
         for s in self.solo_snapshots() {
             out.push(s.label);
         }
-        out
+        (out, mix_count, has_mix_bars)
     }
 
     /// Test/eval helper: inserts a ready snapshot directly.
@@ -874,6 +889,57 @@ mod tests {
     }
 
     #[test]
+    fn silent_playback_never_becomes_a_capture_even_after_stop_or_rollover() {
+        let mut store = LiveAudioStore::new();
+        let t = Instant::now();
+        let zeros = vec![0.0; 48_000];
+        for i in 0..=4 {
+            let now = t + Duration::from_millis(i * 500);
+            store.push_chunk(48_000, 2, &zeros, &ctx_playing(&[]), now);
+            assert!(store.capture_labels().0.is_empty());
+            assert_eq!(store.permission_needed(now), i >= 3);
+        }
+        let stop = t + Duration::from_secs(3);
+        store.push_chunk(48_000, 2, &[], &CaptureContext::default(), stop);
+        assert!(!store.permission_needed(stop));
+        assert!(store.mix_snapshots().is_empty());
+        store.push_chunk(48_000, 2, &tone(48_000, 0.5, 0.2), &ctx_playing(&[]), stop);
+        assert_eq!(store.mix_snapshots().len(), 1);
+        let silent_window = vec![0.0; 48_000 * 2 * MAX_SNAPSHOT_SECONDS];
+        store.push_chunk(48_000, 2, &silent_window, &ctx_playing(&[]), stop);
+        assert!(store.mix_snapshots().is_empty());
+    }
+
+    #[test]
+    fn a_stopped_audition_is_audible_but_has_no_bars_to_match() {
+        let mut store = LiveAudioStore::new();
+        let now = Instant::now();
+        let audio = tone(48_000, 0.5, 0.2);
+        let mut ctx = CaptureContext {
+            is_playing: true, beat: Some(64.0), beats_per_bar: Some(4.0),
+            section: Some("Drop".into()), ..CaptureContext::default()
+        };
+        store.push_chunk(48_000, 2, &audio, &ctx, now);
+        assert!(store.capture_labels().2);
+        ctx.is_playing = false;
+        store.push_chunk(48_000, 2, &audio, &ctx, now + Duration::from_secs(3));
+        let (labels, count, has_bars) = store.capture_labels();
+        assert_eq!(labels, vec!["Mix", "Mix (Drop)"]);
+        assert_eq!(count, 2);
+        assert!(!has_bars, "an older section cannot supply bars for the latest take");
+    }
+
+    #[test]
+    fn a_solo_track_named_mix_does_not_enable_mix_comparisons() {
+        let mut store = LiveAudioStore::new();
+        store.push_chunk(48_000, 2, &tone(48_000, 0.5, 0.2), &ctx_playing(&["Mix"]), Instant::now());
+        let (labels, mix_count, has_bars) = store.capture_labels();
+        assert!(!has_bars);
+        assert_eq!(labels, vec!["Mix"]);
+        assert_eq!(mix_count, 0);
+    }
+
+    #[test]
     fn store_separates_mix_and_solo_takes_and_overwrites_stale_preset() {
         let mut store = LiveAudioStore::new();
         let t0 = Instant::now();
@@ -888,7 +954,10 @@ mod tests {
         store.push_chunk(48_000, 2, &bass_new, &ctx_playing(&["Bass"]), t0 + Duration::from_millis(1200));
         store.push_chunk(48_000, 2, &mix, &ctx_playing(&[]), t0 + Duration::from_millis(1800));
 
-        assert_eq!(store.capture_labels(), vec!["Mix", "Bass", "Drums"]);
+        let (labels, mix_count, has_bars) = store.capture_labels();
+        assert!(!has_bars);
+        assert_eq!(mix_count, 1);
+        assert_eq!(labels, vec!["Mix", "Bass", "Drums"]);
         let bass = store.solo_snapshots().into_iter().find(|s| s.label == "Bass").unwrap();
         assert_eq!(bass.samples.len(), bass_new.len(), "fresh solo take replaced old preset");
         let peak = bass.samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
@@ -957,7 +1026,9 @@ mod tests {
             t0 + Duration::from_millis(1200),
         );
 
-        assert_eq!(store.capture_labels(), vec!["Mix (Drop)", "Mix (Intro)"]);
+        let (labels, _, has_bars) = store.capture_labels();
+        assert_eq!(labels, vec!["Mix (Drop)", "Mix (Intro)"]);
+        assert!(has_bars);
         let mixes = store.mix_snapshots();
         assert_eq!(mixes.len(), 2);
         let drop_snap = mixes.iter().find(|m| m.section.as_deref() == Some("Drop")).unwrap();
@@ -1122,7 +1193,7 @@ mod tests {
             t0 + Duration::from_millis(500),
         );
 
-        assert_eq!(store.capture_labels(), vec!["Mix (Drop)"]);
+        assert_eq!(store.capture_labels().0, vec!["Mix (Drop)"]);
         let mixes = store.mix_snapshots();
         assert_eq!(mixes.len(), 1);
         assert_eq!(mixes[0].section.as_deref(), Some("Drop"));

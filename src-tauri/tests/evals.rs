@@ -1350,6 +1350,75 @@ async fn unrelated_set_questions_skip_references() {
     }).await;
 }
 
+// A two-bar excerpt inside the Drop. The locator alone spans a longer passage.
+fn live_drop_excerpt() -> Arc<LiveAudioState> {
+    let rate = 16_000;
+    let frames = (f64::from(rate) * 8.0 * 60.0 / 132.0).round() as usize;
+    let samples = (0..frames).flat_map(|i| {
+        let phase = std::f32::consts::TAU * i as f32 / rate as f32;
+        let sub = 0.5 * (49.0 * phase).sin();
+        [sub + 0.1 * (440.0 * phase).sin(), sub + 0.1 * (880.0 * phase).sin()]
+    }).collect();
+    LiveAudioState::with_test_snapshots(vec![LiveSnapshot {
+        label: "Mix".into(), is_mix: true, section: Some("Drop".into()),
+        start_beat: Some(72.0), end_beat: Some(80.0), beats_per_bar: Some(4.0),
+        rate, channels: 2, samples, captured_at: std::time::Instant::now(), muted_tracks: vec![],
+    }])
+}
+
+#[tokio::test]
+async fn live_and_export_tools_measure_the_same_reference_passage() {
+    let (_guard, bounce) = synth_drop_bounce("Passage.wav");
+    let live = live_drop_excerpt();
+    let ctx = tools_for(bounce_fixture()).await;
+    let out = execute_with_audio(&ctx, None, Some(&live), "get_live_audio", &json!({"target":"mix"})).await;
+    let mix = &out.value["mixes"][0];
+    assert_eq!(mix["start_bar"], 19.0);
+    assert_eq!(mix["end_bar"], 21.0);
+    let bars = json!({"start_bar":mix["start_bar"], "end_bar":mix["end_bar"]});
+    let export = execute_with_bounce(&ctx, Some(&bounce), "get_bounce", &bars).await;
+    assert_eq!(export.value["slice"]["start_bar"], mix["start_bar"]);
+    assert_eq!(export.value["slice"]["end_bar"], mix["end_bar"]);
+    assert!(mix["stereo"]["below_150_hz_correlation"].as_f64().unwrap() > 0.9);
+    assert!(export.value["overall"]["stereo"]["below_150_hz_correlation"].as_f64().unwrap() < -0.9);
+}
+
+#[tokio::test]
+async fn reference_comparison_reads_live_then_the_matching_export_bars() {
+    let (_guard, bounce) = synth_drop_bounce("Earlier.wav");
+    let (store, context) = reference_fixture(Some(&bounce));
+    let context = context.replacen("\n\nTRACKS", "\nLIVE AUDIO  listening (captured: Mix («Drop»))\n\nTRACKS", 1);
+    rate("reference_matching_bars", || async {
+        let q = "Is my live mix closer to my references than my export? Compare the same passage.";
+        let live = live_drop_excerpt();
+        let turn = common::ask_after_with_audio(
+            &common::settings(), common::Prompt::App(common::experience()), None,
+            bounce_fixture(), &[], &context, q, Some(&bounce), Some(&live), Some(&store),
+        ).await;
+        let matched = turn.calls.iter().any(|read| {
+            let mix = &read.result["value"]["mixes"][0];
+            read.name == "get_live_audio" && read.missing_reason.is_none()
+                && mix["start_bar"].is_number() && mix["end_bar"].is_number()
+                && turn.calls.iter().any(|export| {
+                    export.round > read.round && export.name == "get_bounce" && export.missing_reason.is_none()
+                        && ["start_bar", "end_bar"].iter().all(|&key| {
+                            export.args[key].as_f64() == mix[key].as_f64()
+                                && export.result["value"]["slice"][key] == mix[key]
+                        })
+                })
+        });
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !matched => Verdict::Fail("expected a live mix read followed by a matching export slice".into()),
+            None => common::judged(q, &turn, &[(
+                "matched_low_end",
+                "The Live excerpt is closer to Anchor's low end than the matching export. Below 150 Hz, the Live correlation is near +1, Anchor is +0.98 overall, and the export is negative. Pass if the answer identifies the improvement with measured evidence. Fail if it claims to have heard the change or treats this excerpt as the entire song.",
+            )]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
 /// Free: verifies locator-aligned `get_bounce` reads section sub weight, 55 Hz low-end
 /// peak, and negative <150 Hz stereo correlation in the Drop without leaking any path.
 #[tokio::test]
