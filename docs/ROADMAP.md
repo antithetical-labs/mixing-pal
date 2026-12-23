@@ -393,12 +393,12 @@ Ordered. Each item says what, why, size, and what it waits on.
     `Thread.reference_ids`). Importing analyzes the audio once locally via
     `analysis::analyse` into a compact numeric profile (`overall`,
     `loudest_section`, `quietest_section`, and `dynamic_contrast_lu` from
-    uniform 10–15 s windows) and discards the disk path. Accessible via a quiet
-    `Refs` / `Refs · N` chip in `SetRow` opening a separate `References` view
-    inside the card (keeping the conversation mounted), and exposed to the
-    model via `REFERENCES` in context and the 16th read-only tool
-    `get_references`. Deploy `proxy/` before shipping a desktop build that
-    advertises `get_references`.
+    uniform 10–15 s windows) and discards the disk path.
+    The producer selects references in the Set panel. Each question includes
+    the names, notes and available whole-track measurements of the active
+    references. The model can read the full profiles with `get_references`.
+    Deploy `proxy/` before shipping a desktop build that advertises
+    `get_references`.
 
 ## When the waitlist says go
 

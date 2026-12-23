@@ -59,9 +59,12 @@ pub mod eval_api {
     pub use crate::osc::socket::OscSocket;
     pub use crate::audio_tap::buffer::LiveSnapshot;
     pub use crate::audio_tap::LiveAudioState;
+    pub use crate::references::{ReferenceStore, ReferenceTrack};
     pub use crate::settings::{Experience, Settings};
     pub use crate::tools::bounce::BounceAttachment;
-    pub use crate::tools::{execute, execute_with_audio, execute_with_bounce, ToolContext, ToolResult};
+    pub use crate::tools::{
+        execute, execute_with_audio, execute_with_bounce, execute_with_context, ToolContext, ToolResult,
+    };
 }
 
 use bulk::{decode_mixer_data, decode_track_data, MIXER_ADDRS, TRACK_DATA_ADDRS};

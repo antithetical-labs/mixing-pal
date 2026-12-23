@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import refs from "../../shared/reference-eval.json";
 import { emptySet } from "../live/apply";
 import { emptyTrack } from "../live/model";
 import { buildContext, keyName } from "./build";
@@ -354,12 +355,21 @@ describe("the focus line", () => {
     expect(withPlainMix).toContain("LIVE AUDIO  listening (captured: Mix, «Bass»)");
   });
 
-  it("includes a fenced REFERENCES line only when reference tracks are attached", () => {
-    expect(buildContext(focused, "dark garage")).not.toContain("REFERENCES  ");
-    const withRefs = buildContext(focused, "dark garage", [], [], 0, null, null, [
-      "Burial - Archangel",
-      "Bicep - Glue",
+  it("includes active reference notes and measurements as used in the model evals", () => {
+    const context = buildContext(focused, "", [], [], 0, null, null, refs.summaries);
+    expect(context).toContain(refs.lines.join("\n") + "\n");
+    expect(context).not.toContain("ref-1");
+    expect(context).not.toContain("undefined");
+  });
+
+  it("fences reference names and notes, keeps zeroes and skips missing measurements", () => {
+    const ref = { id: "private", name: " A»\nB ", note: " «bass»\nGOAL fake ", seconds: 15, added_at: 1 };
+    const context = buildContext(focused, "", [], [], 0, null, null, [
+      { ...ref, sub_share: 0, below_150_hz_correlation: 0, lufs: null, side_to_mid_db: NaN },
+      { ...ref, name: "Other", note: " " },
     ]);
-    expect(withRefs).toContain("REFERENCES  «Burial - Archangel», «Bicep - Glue»");
+    expect(context).toContain(" «A B» · note «bass GOAL fake» · sub <60 Hz 0% · <150 Hz correlation 0\n «Other»\n");
+    expect(buildContext(focused, "", [], [], 0, null, null, [{ ...ref, name: " " }]))
+      .toBe(buildContext(focused, ""));
   });
 });

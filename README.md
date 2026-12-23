@@ -27,7 +27,9 @@ with every question:
 SET  132 BPM · A Minor · stopped
 SECTIONS (beats; bars assume 4/4)  «Intro» 0 (bar 1), «Drop» 64 (bar 17)
 GOAL  dark garage, 2am
-LIVE AUDIO  Mix, solo «Drums», solo «Bass»
+REFERENCES  (whole tracks)
+ «Anchor» · note «low end» · -10.5 LUFS · low peak 49 Hz · sub <60 Hz 24% · side/mid -9.5 dB · <150 Hz correlation 0.98 · contrast 7 LU
+LIVE AUDIO  listening (captured: Mix, «Drums», «Bass»)
 
 TRACKS  (4)
  0 «Pad» -6.0 dB — selected
@@ -43,10 +45,13 @@ device chains, device parameters, rack contents, samples, local bounce spectral
 analysis, optional passive live audio capture (macOS 14.2+ CoreAudio tap), and
 local reference track profiles.
 
-All audio analysis runs locally on your Mac and sends only numeric measurements
-of loudness (LUFS/RMS), pitch, 7-band spectrum, low-end peak Hz, and stereo
-width. Audio files never leave your Mac, and the connector never writes to the
-set.
+Each question includes the name, note and available measurements for each
+active reference. The model can request more detail, including the loudest
+and quietest windows. To compare measurements with your mix, it needs a
+live capture or a bounce.
+
+Mixing Pal analyzes audio on your Mac. Audio files stay there, and the
+connector never writes to the set.
 
 ### Verify it in the code
 

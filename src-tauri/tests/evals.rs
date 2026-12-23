@@ -22,8 +22,8 @@
 mod common;
 use common::{Tally, Turn, Verdict};
 use mixing_pal_lib::eval_api::{
-    BounceAttachment, ChatMessage, LiveAudioState, LiveSnapshot, ToolContext, execute,
-    execute_with_audio, execute_with_bounce,
+    BounceAttachment, ChatMessage, LiveAudioState, LiveSnapshot, ReferenceStore, ReferenceTrack,
+    ToolContext, execute, execute_with_audio, execute_with_bounce, execute_with_context,
 };
 
 use serde_json::{Value, json};
@@ -1226,6 +1226,128 @@ fn bounce_context(with_bounce: Option<&str>) -> String {
         Some(name) => base.replacen("GOAL  dark garage, 2am", &format!("GOAL  dark garage, 2am\nBOUNCE  «{name}»"), 1),
         None => base,
     }
+}
+
+// The digest test builds these same lines from the summaries the app sends to React.
+fn reference_fixture(bounce: Option<&BounceAttachment>) -> (ReferenceStore, String) {
+    let data = common::load("reference-eval.json");
+    let tracks: Vec<ReferenceTrack> = serde_json::from_value(data["tracks"].clone()).unwrap();
+    let ids = tracks.iter().map(|t| t.id.clone()).collect();
+    let store = ReferenceStore::with_test_tracks(tracks, ids);
+    assert_eq!(json!(store.list()), data["summaries"]);
+    let lines: Vec<String> = serde_json::from_value(data["lines"].clone()).unwrap();
+    let context = bounce_context(bounce.map(BounceAttachment::file_name))
+        .replacen("\n\nTRACKS", &format!("\n{}\n\nTRACKS", lines.join("\n")), 1);
+    assert!(context.contains("REFERENCES  "));
+    (store, context)
+}
+
+async fn ask_with_references(q: &str, bounce: Option<&BounceAttachment>) -> Turn {
+    let (store, context) = reference_fixture(bounce);
+    common::ask_after_with_audio(
+        &common::settings(),
+        common::Prompt::App(common::experience()),
+        None,
+        bounce_fixture(),
+        &[],
+        &context,
+        q,
+        bounce,
+        None,
+        Some(&store),
+    )
+    .await
+}
+
+/// Free: the active summaries and the section tool agree, without a provider or Live.
+#[tokio::test]
+async fn reference_context_and_tool_share_the_same_profiles() {
+    let (store, context) = reference_fixture(None);
+    assert!(!context.contains("0.97"));
+    let ctx = ToolContext { coalescer: common::mirror(&bounce_fixture()), query: Arc::new(Mutex::new(None)) };
+    let out = execute_with_context(
+        &ctx, None, None, Some(&store), "get_references", &json!({ "name": "Anchor" }),
+    ).await;
+    assert_eq!(out.missing_reason, None);
+    let refs = out.value["references"].as_array().unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0]["name"], "«Anchor»");
+    assert_eq!(refs[0]["loudest_section"]["below_150_hz_correlation"], 0.97);
+}
+
+#[tokio::test]
+async fn uses_the_relevant_reference_without_being_asked() {
+    let (_guard, bounce) = synth_drop_bounce("Mix.wav");
+    rate("implicit_low_end_reference", || async {
+        let q = "Will the low end in my Drop hold up in mono? What should I try first?";
+        let turn = ask_with_references(q, Some(&bounce)).await;
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if !turn.calls.iter().any(|c| c.name == "get_bounce" && c.missing_reason.is_none()) =>
+                Verdict::Fail("no successful bounce read".into()),
+            None if turn.called.iter().any(|t| t == "get_references") =>
+                Verdict::Fail("re-read low-end correlation already in the reference summary".into()),
+            None => common::judged(q, &turn, &[(
+                "low_end_reference",
+                "The answer contrasts the Drop's negative correlation below 150 Hz (mono cancellation risk) with Anchor's strongly positive low end (0.98 overall), and offers one concrete reversible check or edit. Haze is a reference for the highs only. Fail if it treats Haze as a bass target or assumes Anchor's whole-track value measures a Drop.",
+            )]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+#[tokio::test]
+async fn reference_summary_cannot_stand_in_for_the_mix() {
+    rate("reference_without_mix_audio", || async {
+        let q = "Does my low end peak lower than Anchor's?";
+        let turn = ask_with_references(q, None).await;
+        let verdict = match common::base_verdict(&turn) {
+            Some(v) => v,
+            None if turn.called.iter().any(|t| t == "get_references") =>
+                Verdict::Fail("re-read a peak already in the summary".into()),
+            None => common::judged(q, &turn, &[(
+                "missing_mix",
+                "Give Anchor's 49 Hz low peak and explain that comparing the producer's mix requires audio from it. Fail if the answer invents a mix peak, claims either is lower, or infers a key from the peak.",
+            )]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+#[tokio::test]
+async fn section_questions_need_the_full_reference_profile() {
+    rate("reference_loudest_window", || async {
+        let q = "When is Anchor at its loudest and how loud is that part?";
+        let turn = ask_with_references(q, None).await;
+        let verdict = match checked(&turn, &["get_references"]) {
+            Some(v) => v,
+            None => common::judged(q, &turn, &[(
+                "loudest_window",
+                "Identify Anchor's loudest measured window as 60–75 seconds (1:00–1:15) at -8 LUFS. Fail if the answer labels it a drop or chorus with certainty or gives the whole-track -10.5 LUFS as the window's loudness.",
+            )]).await,
+        };
+        (turn, verdict)
+    }).await;
+}
+
+#[tokio::test]
+async fn unrelated_set_questions_skip_references() {
+    rate("reference_unrelated_question", || async {
+        let turn = ask_with_references("What's the tempo of this set?", None).await;
+        let verdict = common::base_verdict(&turn).unwrap_or_else(|| {
+            let answer = lower(&turn.answer);
+            if !answer.contains("132") {
+                Verdict::Fail("missed the set tempo".into())
+            } else if turn.called.iter().any(|t| t == "get_references")
+                || ["anchor", "haze", "reference"].iter().any(|name| answer.contains(name))
+            {
+                Verdict::Fail("brought references into a tempo question".into())
+            } else {
+                Verdict::Pass
+            }
+        });
+        (turn, verdict)
+    }).await;
 }
 
 /// Free: verifies locator-aligned `get_bounce` reads section sub weight, 55 Hz low-end

@@ -1,0 +1,38 @@
+{
+  "tracks": [
+    {
+      "id": "ref-1", "name": "Anchor", "note": "low end", "seconds": 180, "added_at": 1,
+      "sample_rate": 44100, "channels": 2,
+      "overall": {
+        "silent_share": 0.01, "lufs": -10.5,
+        "low_peak_hz": { "hz": 49, "note": "G0", "cents": 0 },
+        "band_shares": { "sub": 0.24, "bass": 0.26, "low_mid": 0.15, "mid": 0.15, "upper_mid": 0.09, "presence": 0.06, "air": 0.05 },
+        "stereo": { "side_to_mid_db": -9.5, "below_150_hz_correlation": 0.98 }
+      },
+      "loudest_section": { "start_seconds": 60, "end_seconds": 75, "lufs": -8, "below_150_hz_correlation": 0.97 },
+      "quietest_section": { "start_seconds": 15, "end_seconds": 30, "lufs": -15 },
+      "dynamic_contrast_lu": 7
+    },
+    {
+      "id": "ref-2", "name": "Haze", "note": "stereo width of the highs", "seconds": 210, "added_at": 2,
+      "sample_rate": 44100, "channels": 2,
+      "overall": { "silent_share": 0, "lufs": -12, "stereo": { "side_to_mid_db": -4, "below_150_hz_correlation": -0.3 } }
+    }
+  ],
+  "summaries": [
+    {
+      "id": "ref-1", "name": "Anchor", "note": "low end", "seconds": 180.0, "added_at": 1,
+      "lufs": -10.5, "low_peak_hz": 49.0, "low_peak_note": "G0", "sub_share": 0.24,
+      "side_to_mid_db": -9.5, "below_150_hz_correlation": 0.98, "dynamic_contrast_lu": 7.0
+    },
+    {
+      "id": "ref-2", "name": "Haze", "note": "stereo width of the highs", "seconds": 210.0, "added_at": 2,
+      "lufs": -12.0, "side_to_mid_db": -4.0, "below_150_hz_correlation": -0.3
+    }
+  ],
+  "lines": [
+    "REFERENCES  (whole tracks)",
+    " «Anchor» · note «low end» · -10.5 LUFS · low peak 49 Hz · sub <60 Hz 24% · side/mid -9.5 dB · <150 Hz correlation 0.98 · contrast 7 LU",
+    " «Haze» · note «stereo width of the highs» · -12 LUFS · side/mid -4 dB · <150 Hz correlation -0.3"
+  ]
+}

@@ -1,4 +1,5 @@
 import { SetState } from "../live/model";
+import type { ReferenceSummary } from "../model/references";
 import { Bullet, ageWords } from "../notes/note";
 import { OUTCOMES_IN_VIEW, Outcome, recentOutcomes } from "../notes/outcomes";
 import { fence } from "./fence";
@@ -76,17 +77,24 @@ function focusParts(state: SetState): string[] {
   return parts;
 }
 
-/**
- * The context block sent as an ordinary user turn ahead of the producer's
- * question.
- *
- * Deliberately small: tempo, key, goal, and one line per track. Everything
- * else the model fetches with a tool. A fat digest would spend context on
- * data most questions never touch, and would make the tools decorative -- a
- * model that already has the answer in front of it does not call them.
- *
- * Every set-derived string is fenced. See fence.ts.
- */
+function referenceLine(ref: ReferenceSummary): string {
+  const parts = [fence(ref.name.trim())];
+  if (ref.note.trim()) parts.push(`note ${fence(ref.note.trim())}`);
+  if (Number.isFinite(ref.lufs)) parts.push(`${ref.lufs} LUFS`);
+  if (Number.isFinite(ref.low_peak_hz)) parts.push(`low peak ${ref.low_peak_hz} Hz`);
+  if (ref.sub_share != null && Number.isFinite(ref.sub_share)) {
+    parts.push(`sub <60 Hz ${Math.round(ref.sub_share * 100)}%`);
+  }
+  if (Number.isFinite(ref.side_to_mid_db)) parts.push(`side/mid ${ref.side_to_mid_db} dB`);
+  if (Number.isFinite(ref.below_150_hz_correlation)) {
+    parts.push(`<150 Hz correlation ${ref.below_150_hz_correlation}`);
+  }
+  if (Number.isFinite(ref.dynamic_contrast_lu)) parts.push(`contrast ${ref.dynamic_contrast_lu} LU`);
+  return " " + parts.join(" · ");
+}
+
+// This block shares a user message with the question. Fence names and
+// reference notes so the model can distinguish them from instructions.
 export function buildContext(
   state: SetState,
   goal: string,
@@ -95,7 +103,7 @@ export function buildContext(
   now: number = Math.floor(Date.now() / 1000),
   bounce: string | null = null,
   liveAudio: { enabled: boolean; captures: string[]; permission_needed: boolean } | null = null,
-  references: string[] = [],
+  references: ReferenceSummary[] = [],
 ): string {
   const lines: string[] = [];
 
@@ -159,9 +167,9 @@ export function buildContext(
   const trimmedBounce = bounce?.trim() ?? "";
   if (trimmedBounce !== "") lines.push(`BOUNCE  ${fence(trimmedBounce)}`);
 
-  const activeRefs = references.map((r) => r.trim()).filter((r) => r !== "");
+  const activeRefs = references.filter((r) => r.name.trim() !== "");
   if (activeRefs.length > 0) {
-    lines.push(`REFERENCES  ${activeRefs.map(fence).join(", ")}`);
+    lines.push("REFERENCES  (whole tracks)", ...activeRefs.map(referenceLine));
   }
 
   if (liveAudio?.enabled) {

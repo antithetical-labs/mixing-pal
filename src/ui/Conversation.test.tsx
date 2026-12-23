@@ -9,6 +9,7 @@ import { emptySet } from "../live/apply";
 import { emptyTrack } from "../live/model";
 import { BusyContext, createBusyState, installWhenIdle } from "../model/updates";
 import { AccountState } from "../model/account";
+import refs from "../../shared/reference-eval.json";
 import wireVersion from "../../shared/wire-version.json";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -343,6 +344,31 @@ describe("returning to a set", () => {
     expect(screen.getByText("First answer.")).toBeTruthy();
     expect(screen.getByText(/Earlier on this set · 2 exchanges/)).toBeTruthy();
   });
+});
+
+it("sends only the current reference profile on each question", async () => {
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "load_thread") return null;
+    if (command === "model_complete") return { text: "Try it in mono." };
+  });
+  const state = { ...emptySet(), setId: "set", setPath: "/set.als", scriptVersion: wireVersion.version };
+  const conversation = (index: number) => (
+    <Conversation state={state} connected account={account} references={refs.summaries}
+      activeReferences={[refs.summaries[index]]} onTurnRunningChange={() => {}} onAnswer={() => {}} />
+  );
+  const mounted = render(conversation(0));
+  await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+  for (const index of [0, 1]) {
+    mounted.rerender(conversation(index));
+    vi.mocked(invoke).mockClear();
+    const input = screen.getByLabelText("Ask about the set");
+    fireEvent.change(input, { target: { value: index === 0 ? "How is my bass?" : "And the highs?" } });
+    await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const request = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "model_complete")?.[1];
+    expect(JSON.stringify(request)).toContain(refs.lines[index + 1]);
+    expect(JSON.stringify(request)).not.toContain(refs.summaries[1 - index].name);
+  }
 });
 
 describe("reporting a problem", () => {

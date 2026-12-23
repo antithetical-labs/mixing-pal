@@ -551,7 +551,7 @@ export function Conversation({
       ...history.slice(-MAX_HISTORY_MESSAGES),
       {
         role: "user",
-        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null, liveAudio, activeReferences.map((r) => r.name))}\n\n---\n\n${asked}`,
+        content: `${buildContext(state, goal, note.bullets, outcomes, undefined, bounce?.exists ? bounce.name : null, liveAudio, activeReferences)}\n\n---\n\n${asked}`,
       },
     ];
     setHistory((h) => [

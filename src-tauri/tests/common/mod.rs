@@ -1545,6 +1545,7 @@ pub async fn ask_with_bounce(
         question,
         bounce,
         None,
+        None,
     )
     .await
 }
@@ -1566,6 +1567,7 @@ pub async fn ask_with_live_audio(
         question,
         None,
         live_audio,
+        None,
     )
     .await
 }
@@ -1615,7 +1617,7 @@ pub async fn ask_after(
     context: &str,
     question: &str,
 ) -> Turn {
-    ask_after_with_audio(s, prompt, temperature, f, history, context, question, None, None).await
+    ask_after_with_audio(s, prompt, temperature, f, history, context, question, None, None, None).await
 }
 
 pub async fn ask_after_with_audio(
@@ -1628,6 +1630,7 @@ pub async fn ask_after_with_audio(
     question: &str,
     bounce: Option<&BounceAttachment>,
     live_audio: Option<&LiveAudioState>,
+    references: Option<&ReferenceStore>,
 ) -> Turn {
     let turn_started = std::time::Instant::now();
     let ctx = ToolContext {
@@ -1726,7 +1729,7 @@ pub async fn ask_after_with_audio(
             called.push(call.function.name.clone());
             let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(json!({}));
             let result: ToolResult =
-                execute_with_audio(&ctx, bounce, live_audio, &call.function.name, &args).await;
+                execute_with_context(&ctx, bounce, live_audio, references, &call.function.name, &args).await;
             calls.push(ToolCallRecord::new(
                 call.function.name.clone(), args.clone(), serde_json::to_value(&result).unwrap(),
             ));
