@@ -654,6 +654,66 @@ describe("empty-state Listen CTA and audio-aware starter", () => {
     onUpdateReference: vi.fn(), onToggleReference: vi.fn(), onDeleteReference: vi.fn(),
   };
 
+  it("opens on a local observation after the Set settles and protects a draft", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const onEnable = vi.fn();
+    const state = { ...referenceProps.state, signatureNumerator: 4, signatureDenominator: 4,
+      cuePoints: [{ name: "Break", time: 0 }, { name: "Drop", time: 32 }] };
+    const view = render(<Conversation {...referenceProps} state={state} liveAudio={baseAudio} onEnableLiveAudio={onEnable} />);
+    expect(screen.queryByText(/between “Break” and “Drop”/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.getByText(/8 bars between “Break” and “Drop”/)).toBeTruthy();
+    const input = screen.getByLabelText("Ask about the set") as HTMLInputElement;
+    const idea = screen.getByRole("button", { name: /lead into/ });
+    fireEvent.change(input, { target: { value: "My own question" } });
+    fireEvent.click(idea);
+    expect(input.value).toBe("My own question");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(idea);
+    expect(input.value).toMatch(/lead into/);
+    expect(document.activeElement).toBe(input);
+    expect(onEnable).not.toHaveBeenCalled();
+    expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual(["load_thread"]);
+    view.rerender(<Conversation {...referenceProps} state={state} connected={false} />);
+    expect(screen.queryByText(/between “Break” and “Drop”/)).toBeNull();
+  });
+
+  it("replaces the observation when switching Sets and leaves a restored conversation alone", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      exchanges: [{ question: "My kick?", answer: "Check the tail.", error: null }],
+      saved_at: Math.floor(Date.now() / 1000), goal: "", next_bullet: 1, note: [],
+    });
+    const show = (id: string) => <Conversation {...referenceProps} state={{ ...referenceProps.state,
+      setId: id, setPath: "/" + id + ".als", loop: true, loopLength: 32, loopStart: 0,
+      signatureNumerator: 4, signatureDenominator: 4 }} />;
+    const view = render(show("first"));
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.getByText(/loop spans 8 bars/)).toBeTruthy();
+    view.rerender(show("second"));
+    expect(screen.queryByText(/loop spans/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.getByText("My kick?")).toBeTruthy();
+    expect(screen.queryByText(/loop spans/)).toBeNull();
+  });
+
+  it("keeps an edited starter with its own Set when the producer switches and comes back", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const show = (id: string) => <Conversation {...referenceProps} state={{ ...referenceProps.state,
+      setId: id, setPath: "/" + id + ".als", tracks: { 0: { ...emptyTrack(), name: id } } }} />;
+    const view = render(show("Pad"));
+    const field = () => screen.getByLabelText("Ask about the set") as HTMLInputElement;
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    fireEvent.click(screen.getByRole("button", { name: /Pad chain/ }));
+    fireEvent.change(field(), { target: { value: "What about my Pad?" } });
+    view.rerender(show("Drums"));
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(field().value).toBe("");
+    expect(screen.getByRole("button", { name: /Drums chain/ })).toBeTruthy();
+    view.rerender(show("Pad"));
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(field().value).toBe("What about my Pad?");
+  });
+
   it("opens the library once on repeated requests and hands focus to References", async () => {
     vi.mocked(invoke).mockResolvedValue(null);
     const onOpenReferences = vi.fn();
@@ -705,6 +765,7 @@ describe("empty-state Listen CTA and audio-aware starter", () => {
     />;
     const view = render(show(false));
     await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    expect(screen.getByText(/“Anchor”.*49 Hz/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "What can I learn from my reference’s low end?" })).toBeTruthy();
     vi.mocked(invoke).mockResolvedValueOnce({ name: "before.wav", exists: true });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Attach mix export" })); });

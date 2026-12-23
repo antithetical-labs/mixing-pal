@@ -534,12 +534,21 @@
 
 .card__empty {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: var(--space-2);
+}
+
+.card__observation {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+  line-height: 1.4;
+  color: var(--text-secondary);
 }
 
 /* Prompt ideas fill the composer but never send a request. */
 .card__empty-line {
-  font-size: var(--text-md);
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--text-faint);
   margin: 0 0 var(--space-0-5);
@@ -588,6 +597,11 @@
   text-align: left;
   cursor: pointer;
   transition: border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.card__example:first-of-type:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--text);
 }
 
 .card__example:hover:not(:disabled) {

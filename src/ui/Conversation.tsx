@@ -27,7 +27,7 @@ import { moveLabel } from "../notes/move";
 import { Term, termsList } from "../notes/terms";
 import { Outcome, withTrackRead } from "../notes/outcomes";
 import { SetPanel } from "./SetPanel";
-import { referenceQuestion, starterQuestions } from "./examples";
+import { openingFor, referenceQuestion } from "./examples";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
 
@@ -289,6 +289,8 @@ export function Conversation({
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [thread, setThread] = useState<Exchange[]>([]);
   const [input, setInput] = useState("");
+  // A question about one Set must never be offered for sending in another.
+  const drafts = useRef(new Map<string, string>());
   const [goal, setGoal] = useState<string>("");
   const goalRef = useRef<string>("");
   goalRef.current = goal;
@@ -405,6 +407,9 @@ export function Conversation({
       const restoredRefIds = saved?.reference_ids ?? [];
       activeRefIdsRef.current = restoredRefIds;
       onSyncActiveReferences?.(restoredRefIds);
+      if (key && input) drafts.current.set(key.id, input);
+      setInput(drafts.current.get(target.id) ?? "");
+      drafts.current.delete(target.id);
       keyRef.current = target;
       setKey(target);
       setThread(merged);
@@ -423,7 +428,7 @@ export function Conversation({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [key, nextId, nextPath, busy]);
+  }, [key, nextId, nextPath, busy, input]);
 
   function persist(under: ThreadKey | null, exchanges: Exchange[], withNote: Note, withGoal = goalRef.current, rekeyFrom: ThreadKey | null = null) {
     if (under === null) return;
@@ -660,11 +665,11 @@ export function Conversation({
   </div>;
 
   const showStarters = thread.length === 0 && recap === null && waiting === null;
-  const starters = showStarters ? starterQuestions(
+  const opening = showStarters && next && connected ? openingFor(
     state,
-    liveAudio?.enabled === true && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
-    referencePrompt?.question,
-  ) : [];
+    liveAudio?.enabled === true && !liveAudio.permission_needed && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
+    referencePrompt,
+  ) : null;
 
   return (
     <div className="card__workspace">
@@ -690,16 +695,17 @@ export function Conversation({
             Show {folded} earlier answer{folded === 1 ? "" : "s"}<span aria-hidden="true"> ›</span>
           </button>
         )}
-        {/* First launch, and any set with no thread yet. The questions are
-            built from the producer's set and land on what the reads answer well. */}
-        {showStarters && (
+        {opening && (
           <div className="card__empty">
-            <div className="card__empty-line">Ask about the set you have open. Pick one, then press Return:</div>
-            {starters.map((q) => (
+            <p className="card__observation">{opening.text}</p>
+            <div className="card__empty-line">
+              {input.trim() ? "Edit your question or press Return to ask" : "Pick a question, then press Return to ask"}
+            </div>
+            {opening.questions.map((q) => (
               <button
                 key={q}
                 className="card__example"
-                disabled={askDisabled}
+                disabled={askDisabled || input.trim() !== ""}
                 onClick={() => draftQuestion(q)}
               >
                 {q}
