@@ -14,6 +14,9 @@ export interface ReferenceSummary {
   lufs?: number | null;
   low_peak_hz?: number | null;
   low_peak_note?: string | null;
+  sub_share?: number | null;
+  side_to_mid_db?: number | null;
+  below_150_hz_correlation?: number | null;
   dynamic_contrast_lu?: number | null;
 }
 

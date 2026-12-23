@@ -156,7 +156,7 @@ pub struct ReferenceTrack {
     pub dynamic_contrast_lu: Option<f64>,
 }
 
-/// Compact UI view of a library entry (sent to the React References panel).
+/// Compact library entry for the References panel and the question context.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReferenceSummary {
     pub id: String,
@@ -171,11 +171,18 @@ pub struct ReferenceSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub low_peak_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_share: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side_to_mid_db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below_150_hz_correlation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamic_contrast_lu: Option<f64>,
 }
 
 impl ReferenceTrack {
     pub fn summary(&self) -> ReferenceSummary {
+        let stereo = self.overall.stereo.as_ref();
         ReferenceSummary {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -185,6 +192,9 @@ impl ReferenceTrack {
             lufs: self.overall.lufs,
             low_peak_hz: self.overall.low_peak_hz.as_ref().map(|p| p.hz),
             low_peak_note: self.overall.low_peak_hz.as_ref().map(|p| p.note.clone()),
+            sub_share: self.overall.band_shares.as_ref().map(|b| b.sub),
+            side_to_mid_db: stereo.and_then(|s| s.side_to_mid_db),
+            below_150_hz_correlation: stereo.and_then(|s| s.below_150_hz_correlation),
             dynamic_contrast_lu: self.dynamic_contrast_lu,
         }
     }
@@ -435,7 +445,7 @@ impl ReferenceStore {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "evals"))]
     pub fn with_test_tracks(tracks: Vec<ReferenceTrack>, active_ids: Vec<String>) -> Self {
         let dir = std::env::temp_dir().join(format!("mixing-pal-refs-test-{}", uuid::Uuid::new_v4()));
         ReferenceStore {

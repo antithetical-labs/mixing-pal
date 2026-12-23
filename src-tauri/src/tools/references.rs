@@ -1,13 +1,13 @@
 //! `get_references`: compact local DSP profiles of the reference tracks the
-//! producer attached to this set (overall, loudest/drop section, quietest/
-//! breakdown section, and dynamic contrast in LU).
+//! producer attached to this set (overall, loudest and quietest windows,
+//! and dynamic contrast in LU).
 
 use crate::references::{ReferenceStore, ReferenceTrack};
 use crate::tools::fence::fence;
 use crate::tools::ToolResult;
 use serde_json::{json, Map, Value};
 
-pub const ABOUT: &str = "Measured locally from the producer's attached reference tracks. Compare these numbers directly against get_live_audio or get_bounce.";
+pub const ABOUT: &str = "Measured locally from the producer's attached reference tracks. Compare like measurements from get_live_audio or get_bounce, accounting for the time window.";
 
 fn name_arg(args: &Value) -> Result<Option<String>, ()> {
     match args.get("name") {

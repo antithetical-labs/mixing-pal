@@ -375,7 +375,7 @@ fn declared_tools() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "get_references",
-                "description": "Compact local DSP profiles of the reference tracks the producer attached to this set (only available when REFERENCES appears in context). Returns overall loudness (ITU-R BS.1770 integrated LUFS, RMS, true peak, crest), 7-band spectrum, 20–250 Hz low_peak_hz/note, centroid_hz, onsets_per_second, stereo width (full and below 150 Hz), plus loudest_section (drop/peak), quietest_section (breakdown), and dynamic_contrast_lu. Pass optional name substring or omit/null for all attached references.",
+                "description": "Only for details missing from REFERENCES. Use the supplied whole-track numbers directly, including for comparisons with mix sections. Extra details include RMS, true peak, crest, 7-band spectrum, low peak note, centroid, onset rate, stereo detail and loudest/quietest windows. Contrast is the LU difference between those windows. No musical section labels. Only available with REFERENCES.",
                 "parameters": {
                     "type": "object",
                     "properties": {
