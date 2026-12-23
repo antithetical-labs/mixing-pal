@@ -54,7 +54,7 @@ function referenceObservation(refs: ReferenceSummary[]): string {
   return focus ? `You picked ${name} for its ${focus}.` : `You picked ${name} as your reference for this Set.`;
 }
 
-// Live reports the current meter, not a timeline of time signature changes.
+// Bar counts assume a constant meter because the Set mirror only has the current time signature.
 function span(state: SetState, beats: number): string | null {
   const meter = currentBeatsPerBar(state);
   if (meter === null || !Number.isInteger(beats / meter) || beats <= 0) return null;
