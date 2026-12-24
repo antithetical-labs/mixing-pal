@@ -1,4 +1,5 @@
 import { currentBeatsPerBar } from "../digest/build";
+import type { transitionIdea } from "./transition";
 import { SetState } from "../live/model";
 import type { ReferenceSummary } from "../model/references";
 
@@ -93,8 +94,9 @@ export function openingFor(
   state: SetState,
   listening = false,
   reference: ReturnType<typeof referenceQuestion> = null,
+  transition: ReturnType<typeof transitionIdea> = null,
 ) {
-  const arrangement = arrangementIdea(state);
+  const arrangement = arrangementIdea(state) ?? transition;
   const selected = state.selectedTrack === null ? null : state.tracks[state.selectedTrack];
   const name = realName(selected?.name);
   const track = name ?? Object.values(state.tracks).map((t) => realName(t.name)).find(Boolean);

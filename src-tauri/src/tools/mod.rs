@@ -548,6 +548,32 @@ fn track_count(coalescer: &Mutex<Coalescer>) -> Option<i64> {
         .as_i64()
 }
 
+pub type ArrangementPreview = Vec<Vec<(f64, f64)>>;
+
+pub async fn arrangement_preview(ctx: &ToolContext, names: &[String]) -> Option<ArrangementPreview> {
+    // Keep automatic reads smaller than an explicit request for the whole arrangement.
+    if !(2..=64).contains(&names.len()) {
+        return None;
+    }
+    let matches = || {
+        track_count(&ctx.coalescer) == Some(names.len() as i64)
+            && names.iter().enumerate().all(|(i, name)| {
+                track_identity(&ctx.coalescer, i as i64).as_ref().and_then(|n| n.as_str()) == Some(name.as_str())
+            })
+    };
+    if !matches() {
+        return None;
+    }
+    let query = ctx.query.lock().ok()?.clone()?;
+    let map = arrangement::get_arrangement_range(query, 0..names.len() as i32, 0, arrangement::QUERY_TIMEOUT).await;
+    if !matches() || !map.missing.is_empty() || !map.changed.is_empty() || map.tracks.iter().any(|t| t.truncated) {
+        return None;
+    }
+    Some(map.tracks.into_iter().map(|t| {
+        t.clips.into_iter().filter(|c| !c.muted).map(|c| (c.start, c.start + c.length)).collect()
+    }).collect())
+}
+
 /// The currently mirrored global meter, when it can safely turn beat offsets
 /// into the one-based bar labels producers use in conversation. A set can
 /// change meter over time; the payload names this as the current signature,
@@ -4150,6 +4176,31 @@ mod tests {
         assert_eq!(r.missing_reason, None);
         assert_eq!(r.value["tracks"][0]["clips"][0]["sections"], json!(["«Intro»"]));
         assert_eq!(r.value["tracks"][0]["clips"][1]["sections"], json!(["«Break»"]));
+    }
+
+    #[tokio::test]
+    async fn preview_requires_a_complete_matching_timeline_and_only_returns_positions() {
+        let mut mirror = mirror_with_tracks(2);
+        mirror.observe_delta(Delta {
+            addr: "/live/track/get/name".to_string(),
+            args: vec![json!(1), json!("Pad")],
+        });
+        let coalescer = Arc::new(Mutex::new(mirror));
+        let names = ["Bass".to_string(), "Pad".to_string()];
+        for changed in [false, true] {
+            let q = arrangement::tests::fake_live(arrangement::tests::FakeLive {
+                timelines: vec![vec![("private".into(), 16.0, 64.0)], vec![]],
+                reorder_after_first: changed,
+                ..Default::default()
+            }).await;
+            let ctx = ToolContext {
+                coalescer: coalescer.clone(),
+                query: Arc::new(Mutex::new(Some(q))),
+            };
+            assert_eq!(arrangement_preview(&ctx, &["Pad".into(), "Bass".into()]).await, None);
+            let preview = arrangement_preview(&ctx, &names).await;
+            assert_eq!(preview, (!changed).then_some(vec![vec![(16.0, 64.0)], vec![]]));
+        }
     }
 
     #[tokio::test]

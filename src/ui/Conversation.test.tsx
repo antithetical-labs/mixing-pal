@@ -654,6 +654,57 @@ describe("empty-state Listen CTA and audio-aware starter", () => {
     onUpdateReference: vi.fn(), onToggleReference: vi.fn(), onDeleteReference: vi.fn(),
   };
 
+  const unmarked = {
+    ...referenceProps.state, loop: false, cuePointsTotal: 0, signatureNumerator: 4, signatureDenominator: 4,
+    tracks: ["Drums", "Bass"].map(name => ({ ...emptyTrack(), name, mute: false })),
+  };
+
+  it("reads an unmarked Set once and only drafts the transition question", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null).mockResolvedValueOnce([[[0, 96]], [[64, 96]]]);
+    const view = render(<Conversation {...referenceProps} state={unmarked} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    view.rerender(<Conversation {...referenceProps} state={{ ...unmarked, tempo: 130 }} />);
+    expect(screen.getByText(/At bar 17 in 4\/4, a clip starts on “Bass”/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /set up the change/ }));
+    expect((screen.getByLabelText("Ask about the set") as HTMLInputElement).value).toContain("bar 17");
+    expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual(["load_thread", "arrangement_preview"]);
+  });
+
+  it("leaves a draft alone when the timeline arrives", async () => {
+    let finish!: (value: unknown) => void;
+    vi.mocked(invoke).mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    render(<Conversation {...referenceProps} state={unmarked} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    const field = screen.getByLabelText("Ask about the set") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "Is my bass too loud?" } });
+    await act(async () => finish([[[0, 96]], [[64, 96]]]));
+    expect(field.value).toBe("Is my bass too loud?");
+    expect(screen.queryByText(/At bar 17/)).toBeNull();
+  });
+
+  it("skips the timeline for loops, references and incomplete locator lists", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    const view = render(<Conversation {...referenceProps} state={{ ...unmarked, loop: true, loopLength: 16 }} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    view.rerender(<Conversation {...referenceProps} state={unmarked} activeReferences={[track]} />);
+    view.rerender(<Conversation {...referenceProps} state={{ ...unmarked, cuePointsTotal: 1 }} />);
+    view.rerender(<Conversation {...referenceProps} state={{ ...unmarked, cuePointsTotal: 1, cuePoints: [{ name: "Intro", time: 0 }] }} />);
+    expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual(["load_thread"]);
+  });
+
+  it("ignores a late timeline from a different Set, even with identical track names", async () => {
+    let finish!: (value: unknown) => void;
+    vi.mocked(invoke).mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(r => { finish = r; }))
+      .mockResolvedValueOnce(null).mockRejectedValueOnce("offline");
+    const view = render(<Conversation {...referenceProps} state={unmarked} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    view.rerender(<Conversation {...referenceProps} state={{ ...unmarked, setId: "new", setPath: "/new.als" }} />);
+    await act(() => vi.advanceTimersByTimeAsync(SWITCH_HOLD_MS));
+    await act(async () => finish([[[0, 96]], [[64, 96]]]));
+    expect(screen.queryByText(/At bar 17/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Drums chain/ })).toBeTruthy();
+  });
+
   it("opens on a local observation after the Set settles and protects a draft", async () => {
     vi.mocked(invoke).mockResolvedValue(null);
     const onEnable = vi.fn();

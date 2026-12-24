@@ -2,7 +2,7 @@ import { ReportTarget } from "../model/reports";
 import { useBusyState, beginMutation } from "../model/updates";
 import { wireReady } from "../setup/step";
 import wireVersion from "../../shared/wire-version.json";
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AccountState, canAsk, errorMessage } from "../model/account";
 import { checkinTarget } from "./checkin";
@@ -13,7 +13,7 @@ import { AnswerMenu } from "./AnswerMenu";
 import { SetState } from "../live/model";
 import { ChatMessage, ToolRunner, runTurn } from "../agent/loop";
 import { tauriProvider, tauriTools } from "../model/provider";
-import { buildContext } from "../digest/build";
+import { buildContext, currentBeatsPerBar } from "../digest/build";
 import { BlockNode, InlineNode, markTerms, parseMarkdown, termsIn } from "./markdown";
 import { Read, readingLog } from "./readingLog";
 import { waitingLabel } from "./waitingLabel";
@@ -27,9 +27,37 @@ import { moveLabel } from "../notes/move";
 import { Term, termsList } from "../notes/terms";
 import { Outcome, withTrackRead } from "../notes/outcomes";
 import { SetPanel } from "./SetPanel";
+import { transitionIdea, type Timeline } from "./transition";
 import { openingFor, referenceQuestion } from "./examples";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
+
+function useArrangementPreview(state: SetState, enabled: boolean, drafting: boolean) {
+  const eligible = enabled && state.setId && state.loop != null && !state.loop && currentBeatsPerBar(state)
+    && state.cuePointsTotal === state.cuePoints.length && !state.cuePoints.some(c => c.name.trim());
+  const tracks = eligible ? Object.values(state.tracks) : [];
+  // Frequent meter updates must not trigger a new arrangement read.
+  const trackNames = tracks.map(t => t.name);
+  const key = tracks.length >= 2 && tracks.every((t, i) => t === state.tracks[i] && t.name != null && t.mute != null)
+    ? JSON.stringify([state.setId, state.setPath, trackNames]) : null;
+  const [preview, setPreview] = useState<{ key: string; timeline: Timeline | null } | null>(null);
+  useEffect(() => {
+    if (!key) {
+      setPreview(null);
+      return;
+    }
+    if (key === preview?.key || drafting) return;
+    let cancelled = false;
+    void invoke<Timeline | null>("arrangement_preview", { trackNames }).catch(() => null).then(timeline => {
+      if (!cancelled) setPreview({ key, timeline });
+    });
+    return () => { cancelled = true; };
+  }, [key, preview, drafting]);
+  const timeline = key === preview?.key ? preview.timeline : null;
+  const muted = tracks.map(t => Number(t.mute)).join("");
+  return useMemo(() => timeline && transitionIdea(state, timeline),
+    [timeline, key, muted, state.signatureNumerator, state.signatureDenominator]);
+}
 
 const MAX_HISTORY_MESSAGES = 12;
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -642,6 +670,10 @@ export function Conversation({
   const referencePrompt = referenceQuestion(activeReferences, hasBounce, hasLiveMix && (!hasBounce || !!canMatchBars));
   const askDisabled = busy || operations.install ||
     !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view);
+  const showStarters = thread.length === 0 && recap === null && waiting === null;
+  const transition = useArrangementPreview(
+    state, setReady && showStarters && !referencePrompt && !askDisabled, input.trim() !== "",
+  );
   const focusReferences = useRef(false);
   useEffect(() => {
     if (!panelOpen || !focusReferences.current) return;
@@ -664,11 +696,11 @@ export function Conversation({
       : "Opening this set…")}
   </div>;
 
-  const showStarters = thread.length === 0 && recap === null && waiting === null;
   const opening = showStarters && next && connected ? openingFor(
     state,
     liveAudio?.enabled === true && !liveAudio.permission_needed && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
     referencePrompt,
+    transition,
   ) : null;
 
   return (
