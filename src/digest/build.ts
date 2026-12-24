@@ -18,7 +18,7 @@ export function keyName(rootNote: number | null, scaleName: string | null): stri
   return pitch === undefined ? null : `${pitch} ${scaleName}`;
 }
 
-function currentBeatsPerBar(state: SetState): number | null {
+export function currentBeatsPerBar(state: SetState): number | null {
   const numerator = state.signatureNumerator;
   const denominator = state.signatureDenominator;
   if (numerator === null || denominator === null || numerator <= 0 || denominator <= 0) {

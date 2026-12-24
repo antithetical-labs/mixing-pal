@@ -2,7 +2,7 @@ import { ReportTarget } from "../model/reports";
 import { useBusyState, beginMutation } from "../model/updates";
 import { wireReady } from "../setup/step";
 import wireVersion from "../../shared/wire-version.json";
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AccountState, canAsk, errorMessage } from "../model/account";
 import { checkinTarget } from "./checkin";
@@ -13,7 +13,7 @@ import { AnswerMenu } from "./AnswerMenu";
 import { SetState } from "../live/model";
 import { ChatMessage, ToolRunner, runTurn } from "../agent/loop";
 import { tauriProvider, tauriTools } from "../model/provider";
-import { buildContext } from "../digest/build";
+import { buildContext, currentBeatsPerBar } from "../digest/build";
 import { BlockNode, InlineNode, markTerms, parseMarkdown, termsIn } from "./markdown";
 import { Read, readingLog } from "./readingLog";
 import { waitingLabel } from "./waitingLabel";
@@ -27,9 +27,37 @@ import { moveLabel } from "../notes/move";
 import { Term, termsList } from "../notes/terms";
 import { Outcome, withTrackRead } from "../notes/outcomes";
 import { SetPanel } from "./SetPanel";
-import { referenceQuestion, starterQuestions } from "./examples";
+import { transitionIdea, type Timeline } from "./transition";
+import { openingFor, referenceQuestion } from "./examples";
 import { Recap, recapFor } from "./recap";
 import { RecapView } from "./RecapView";
+
+function useArrangementPreview(state: SetState, enabled: boolean, drafting: boolean) {
+  const eligible = enabled && state.setId && state.loop != null && !state.loop && currentBeatsPerBar(state)
+    && state.cuePointsTotal === state.cuePoints.length && !state.cuePoints.some(c => c.name.trim());
+  const tracks = eligible ? Object.values(state.tracks) : [];
+  // Frequent meter updates must not trigger a new arrangement read.
+  const trackNames = tracks.map(t => t.name);
+  const key = tracks.length >= 2 && tracks.every((t, i) => t === state.tracks[i] && t.name != null && t.mute != null)
+    ? JSON.stringify([state.setId, state.setPath, trackNames]) : null;
+  const [preview, setPreview] = useState<{ key: string; timeline: Timeline | null } | null>(null);
+  useEffect(() => {
+    if (!key) {
+      setPreview(null);
+      return;
+    }
+    if (key === preview?.key || drafting) return;
+    let cancelled = false;
+    void invoke<Timeline | null>("arrangement_preview", { trackNames }).catch(() => null).then(timeline => {
+      if (!cancelled) setPreview({ key, timeline });
+    });
+    return () => { cancelled = true; };
+  }, [key, preview, drafting]);
+  const timeline = key === preview?.key ? preview.timeline : null;
+  const muted = tracks.map(t => Number(t.mute)).join("");
+  return useMemo(() => timeline && transitionIdea(state, timeline),
+    [timeline, key, muted, state.signatureNumerator, state.signatureDenominator]);
+}
 
 const MAX_HISTORY_MESSAGES = 12;
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -289,6 +317,8 @@ export function Conversation({
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [thread, setThread] = useState<Exchange[]>([]);
   const [input, setInput] = useState("");
+  // A question about one Set must never be offered for sending in another.
+  const drafts = useRef(new Map<string, string>());
   const [goal, setGoal] = useState<string>("");
   const goalRef = useRef<string>("");
   goalRef.current = goal;
@@ -405,6 +435,9 @@ export function Conversation({
       const restoredRefIds = saved?.reference_ids ?? [];
       activeRefIdsRef.current = restoredRefIds;
       onSyncActiveReferences?.(restoredRefIds);
+      if (key && input) drafts.current.set(key.id, input);
+      setInput(drafts.current.get(target.id) ?? "");
+      drafts.current.delete(target.id);
       keyRef.current = target;
       setKey(target);
       setThread(merged);
@@ -423,7 +456,7 @@ export function Conversation({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [key, nextId, nextPath, busy]);
+  }, [key, nextId, nextPath, busy, input]);
 
   function persist(under: ThreadKey | null, exchanges: Exchange[], withNote: Note, withGoal = goalRef.current, rekeyFrom: ThreadKey | null = null) {
     if (under === null) return;
@@ -637,6 +670,10 @@ export function Conversation({
   const referencePrompt = referenceQuestion(activeReferences, hasBounce, hasLiveMix && (!hasBounce || !!canMatchBars));
   const askDisabled = busy || operations.install ||
     !wireReady(connected, state.scriptVersion, wireVersion.version) || !canAsk(account.view);
+  const showStarters = thread.length === 0 && recap === null && waiting === null;
+  const transition = useArrangementPreview(
+    state, setReady && showStarters && !referencePrompt && !askDisabled, input.trim() !== "",
+  );
   const focusReferences = useRef(false);
   useEffect(() => {
     if (!panelOpen || !focusReferences.current) return;
@@ -659,12 +696,12 @@ export function Conversation({
       : "Opening this set…")}
   </div>;
 
-  const showStarters = thread.length === 0 && recap === null && waiting === null;
-  const starters = showStarters ? starterQuestions(
+  const opening = showStarters && next && connected ? openingFor(
     state,
-    liveAudio?.enabled === true && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
-    referencePrompt?.question,
-  ) : [];
+    liveAudio?.enabled === true && !liveAudio.permission_needed && (liveAudio.hearing_audio || liveAudio.captures.length > 0),
+    referencePrompt,
+    transition,
+  ) : null;
 
   return (
     <div className="card__workspace">
@@ -690,16 +727,17 @@ export function Conversation({
             Show {folded} earlier answer{folded === 1 ? "" : "s"}<span aria-hidden="true"> ›</span>
           </button>
         )}
-        {/* First launch, and any set with no thread yet. The questions are
-            built from the producer's set and land on what the reads answer well. */}
-        {showStarters && (
+        {opening && (
           <div className="card__empty">
-            <div className="card__empty-line">Ask about the set you have open. Pick one, then press Return:</div>
-            {starters.map((q) => (
+            <p className="card__observation">{opening.text}</p>
+            <div className="card__empty-line">
+              {input.trim() ? "Edit your question or press Return to ask" : "Pick a question, then press Return to ask"}
+            </div>
+            {opening.questions.map((q) => (
               <button
                 key={q}
                 className="card__example"
-                disabled={askDisabled}
+                disabled={askDisabled || input.trim() !== ""}
                 onClick={() => draftQuestion(q)}
               >
                 {q}

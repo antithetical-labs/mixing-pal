@@ -593,6 +593,15 @@ fn connection_status(state: tauri::State<Arc<Mutex<ConnectionStatus>>>) -> Conne
     }
 }
 
+// A local opening reads placements without adding the Set to a model turn or its trace.
+#[tauri::command]
+async fn arrangement_preview(
+    ctx: tauri::State<'_, ToolContext>,
+    track_names: Vec<String>,
+) -> Result<Option<tools::ArrangementPreview>, String> {
+    Ok(tools::arrangement_preview(&ctx, &track_names).await)
+}
+
 /// The webview names a tool and passes arguments; it never supplies a tool
 /// definition. See `tools::tool_schema`.
 ///
@@ -1416,6 +1425,7 @@ pub fn run() {
             snapshot,
             connection_status,
             execute_tool,
+            arrangement_preview,
             get_settings,
             save_settings,
             get_experience,
